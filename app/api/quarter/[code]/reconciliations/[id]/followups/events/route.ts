@@ -1,3 +1,4 @@
+import { requireWriteAccess } from "../../../../../../../../lib/server/auth/guard";
 import {
   isValidQuarterCode,
   isValidUuid,
@@ -25,7 +26,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
   try {
     const body = await readJsonBody(request);
-    const event = await addFollowupEvent(code, id, body);
+    const event = await addFollowupEvent(await requireWriteAccess(request), code, id, body);
     return Response.json({ quarter: code, reconciliationId: id, event }, { status: 201, headers: corsHeaders });
   } catch (error) {
     return handleRouteError(error, corsHeaders);

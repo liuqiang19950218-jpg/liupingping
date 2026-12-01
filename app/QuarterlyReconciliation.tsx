@@ -684,9 +684,9 @@ export function QuarterlyReconciliation({
   };
   const refreshPostgresImportState = async (quarter: string, includeMaterial = false) => {
     const [reconciliationResult, materialResult, differenceResult] = await Promise.all([
-      reconciliationApi.list(quarter),
-      includeMaterial ? reconciliationApi.getMaterialStatus(quarter) : Promise.resolve(null),
-      reconciliationApi.listQuarterDifferenceItems(quarter),
+      reconciliationApi.list(quarter, undefined, "operational"),
+      includeMaterial ? reconciliationApi.getMaterialStatus(quarter, undefined, undefined, "operational") : Promise.resolve(null),
+      reconciliationApi.listQuarterDifferenceItems(quarter, undefined, "operational"),
     ]);
     // Import-mode changes refresh PostgreSQL-backed state; browser business
     // snapshots never seed or replace the displayed data.
@@ -738,7 +738,7 @@ export function QuarterlyReconciliation({
     const controller = new AbortController();
     const loadPostgresQuarter = async () => {
       try {
-        const { quarters } = await reconciliationApi.listQuarters(controller.signal);
+        const { quarters } = await reconciliationApi.listQuarters(controller.signal, "operational");
         if (controller.signal.aborted) return;
         const options = quarters.map((item) => item.code);
         const preferred = toPostgresQuarterCode(localStorage.getItem(PG_SELECTED_QUARTER_KEY) ?? "");
@@ -763,7 +763,7 @@ export function QuarterlyReconciliation({
     apiRequest.current = controller;
     const load = async () => {
       try {
-        const { quarters } = await reconciliationApi.listQuarters(controller.signal);
+        const { quarters } = await reconciliationApi.listQuarters(controller.signal, "operational");
         const options = quarters.map((item) => item.code);
         const preferredQuarter = localStorage.getItem(PG_SELECTED_QUARTER_KEY) ?? "";
         const quarter = options.includes(activeQuarter)
@@ -773,9 +773,9 @@ export function QuarterlyReconciliation({
             : options[0] ?? "";
         if (!quarter) throw new Error("当前没有可用的 PostgreSQL 对账季度。");
         const [{ reconciliations }, { material }, { items: differenceItems }] = await Promise.all([
-          reconciliationApi.list(quarter, controller.signal),
-          reconciliationApi.getMaterialStatus(quarter),
-          reconciliationApi.listQuarterDifferenceItems(quarter, controller.signal),
+          reconciliationApi.list(quarter, controller.signal, "operational"),
+          reconciliationApi.getMaterialStatus(quarter, undefined, undefined, "operational"),
+          reconciliationApi.listQuarterDifferenceItems(quarter, controller.signal, "operational"),
         ]);
         if (controller.signal.aborted) return;
         setArchivedQuarters(options);
@@ -1139,7 +1139,7 @@ export function QuarterlyReconciliation({
         rows,
       });
       serverImportedQuarter = result.quarter;
-      const { quarters } = await reconciliationApi.listQuarters();
+      const { quarters } = await reconciliationApi.listQuarters(undefined, "operational");
       if (!quarters.some((item) => item.code === result.quarter))
         throw new Error("导入已返回成功，但刷新季度列表未找到该季度，请刷新后核验。");
       recordImport({
@@ -1516,7 +1516,7 @@ export function QuarterlyReconciliation({
       try {
         savedOtherEntries = await Promise.all(form.other.map(async (entry) => {
           if (!entry.pendingImage) return entry.removeImage ? { ...entry, image: "", removeImage: false } : entry;
-          const uploaded = await differenceAttachmentApi.upload(entry.pendingImage);
+          const uploaded = await differenceAttachmentApi.upload(entry.pendingImage, reconciliationId);
           uploadedAttachmentKeys.push(uploaded.key);
           return { ...entry, image: uploaded.key, pendingImage: undefined, previewUrl: undefined, removeImage: false };
         }));
@@ -1570,7 +1570,7 @@ export function QuarterlyReconciliation({
         // events are managed exclusively by the unresolved-followup dashboard.
         // Re-read confirmed server state; do not retain an optimistic local copy.
         const [{ reconciliations }, { items }, { material }, { items: differenceItems }] = await Promise.all([
-          reconciliationApi.list(activeQuarter), reconciliationApi.listDifferenceItems(activeQuarter, reconciliationId), reconciliationApi.getMaterialStatus(activeQuarter), reconciliationApi.listQuarterDifferenceItems(activeQuarter),
+          reconciliationApi.list(activeQuarter, undefined, "operational"), reconciliationApi.listDifferenceItems(activeQuarter, reconciliationId), reconciliationApi.getMaterialStatus(activeQuarter, undefined, undefined, "operational"), reconciliationApi.listQuarterDifferenceItems(activeQuarter, undefined, "operational"),
         ]);
         if (mutationSequence.current.get(mutationKey) === sequence) {
           setSheet(apiSheet(activeQuarter, reconciliations, material, differenceItems));
@@ -1594,9 +1594,9 @@ export function QuarterlyReconciliation({
     if (!reconciliationId) return;
     const [{ items }, { reconciliations }, { material }, { items: quarterItems }] = await Promise.all([
       reconciliationApi.listDifferenceItems(activeQuarter, reconciliationId),
-      reconciliationApi.list(activeQuarter),
-      reconciliationApi.getMaterialStatus(activeQuarter),
-      reconciliationApi.listQuarterDifferenceItems(activeQuarter),
+      reconciliationApi.list(activeQuarter, undefined, "operational"),
+      reconciliationApi.getMaterialStatus(activeQuarter, undefined, undefined, "operational"),
+      reconciliationApi.listQuarterDifferenceItems(activeQuarter, undefined, "operational"),
     ]);
     setApiDifferenceItems((current) => ({ ...current, [reconciliationId]: items }));
     setSheet(apiSheet(activeQuarter, reconciliations, material, quarterItems));
@@ -2630,7 +2630,7 @@ function DifferenceDetailDrawer({
   const [ocrStatus, setOcrStatus] = useState("");
   const [ocrRecognizing, setOcrRecognizing] = useState(false);
   const [screenshotOpen, setScreenshotOpen] = useState(false);
-  const [verificationResults, setVerificationResults] = useState<Record<number, "matched" | "not_found" | "pending">>({});
+  const [verificationResults, setVerificationResults] = useState<Record<number, "matched" | "not_found" | "error">>({});
   const verifyRequest = useRef<AbortController | null>(null);
   const setEntries = (next: InvoiceEntry[] | OtherEntry[]) =>
     onChange({ ...form, [type]: next } as DetailForm);
@@ -2758,8 +2758,8 @@ function DifferenceDetailDrawer({
     const timer = window.setTimeout(() => {
       void Promise.all(candidates.map(async ({ entry, index }) => {
         try { const result = await reconciliationApi.verifyLedgerInvoice(quarter, { invoiceNo: entry.invoice, invoiceDate: entry.date, amount: entry.amount }, controller.signal); return [index, result.status] as const; }
-        catch (error) { if (controller.signal.aborted) return null; return [index, error instanceof ReconciliationApiError && error.code === "LEDGER_INVOICE_NOT_FOUND" ? "not_found" : "pending"] as const; }
-      })).then((results) => { if (!controller.signal.aborted) setVerificationResults(Object.fromEntries(results.filter((item): item is readonly [number, "matched" | "not_found" | "pending"] => item !== null))); });
+        catch (error) { if (controller.signal.aborted) return null; return [index, error instanceof ReconciliationApiError && error.code === "LEDGER_INVOICE_NOT_FOUND" ? "not_found" : "error"] as const; }
+      })).then((results) => { if (!controller.signal.aborted) setVerificationResults(Object.fromEntries(results.filter((item): item is readonly [number, "matched" | "not_found" | "error"] => item !== null))); });
     }, 400);
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [entries, meta.invoice, quarter]);
@@ -2768,8 +2768,8 @@ function DifferenceDetailDrawer({
     if (!entry.date || !entry.invoice || entry.amount === "") {
       return { label: "\u5f85\u6838\u9a8c", kind: "pending" };
     }
-    const status = verificationResults[index] ?? "pending";
-    return status === "matched" ? { label: "往来明细核验：正确", kind: "correct" } : status === "not_found" ? { label: "往来明细未找到此发票", kind: "error" } : { label: "正在核验", kind: "pending" };
+    const status = verificationResults[index];
+    return status === "matched" ? { label: "往来明细核验：正确", kind: "correct" } : status === "not_found" ? { label: "往来明细未找到此发票", kind: "error" } : status === "error" ? { label: "核验失败，请检查权限或网络后重试", kind: "error" } : { label: "正在核验", kind: "pending" };
   };
   return (
     <aside className="difference-detail-drawer" role="dialog" aria-modal="true" aria-label={`填写${meta.label}差额明细`}>
@@ -2967,7 +2967,7 @@ function InvoiceGroup({
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoStatus, setPhotoStatus] = useState("");
   const [photoInvoices, setPhotoInvoices] = useState<string[]>([]);
-  const [verificationResults, setVerificationResults] = useState<Record<number, "matched" | "not_found" | "pending">>({});
+  const [verificationResults, setVerificationResults] = useState<Record<number, "matched" | "not_found" | "error">>({});
   const update = (index: number, field: keyof InvoiceEntry, value: string) =>
     setEntries(
       entries.map((entry, i) =>
@@ -2987,7 +2987,7 @@ function InvoiceGroup({
     const controller = new AbortController();
     const timer = window.setTimeout(() => void Promise.all(candidates.map(async ({ entry, index }) => {
       try { const result = await reconciliationApi.verifyLedgerInvoice(quarter, { invoiceNo: entry.invoice, invoiceDate: entry.date, amount: entry.amount }, controller.signal); return [index, result.status] as const; }
-      catch (error) { return [index, error instanceof ReconciliationApiError && error.code === "LEDGER_INVOICE_NOT_FOUND" ? "not_found" : "pending"] as const; }
+      catch (error) { return [index, error instanceof ReconciliationApiError && error.code === "LEDGER_INVOICE_NOT_FOUND" ? "not_found" : "error"] as const; }
     })).then((results) => { if (!controller.signal.aborted) setVerificationResults(Object.fromEntries(results)); }), 400);
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [entries, requiresReview, quarter]);
@@ -3093,14 +3093,14 @@ function InvoiceGroup({
           )}
           {entries.map((entry, index) => {
             const has = hasInvoiceNumber(entry);
-            const verification = verificationResults[index] ?? "pending";
+            const verification = verificationResults[index];
             const status = !has
               ? ""
               : !entry.date || !entry.invoice || entry.amount === ""
                 ? T.incomplete
                 : verification === "matched"
                     ? T.matched
-                    : verification === "not_found" ? T.missing : T.loading;
+                    : verification === "not_found" ? T.missing : verification === "error" ? "核验失败，请检查权限或网络后重试" : T.loading;
             return (
               <div className="invoice-entry" key={index}>
                 <div className="entry-head">
@@ -3160,7 +3160,7 @@ function InvoiceGroup({
                 />
                 {requiresReview && (
                   <p
-                    className={`ledger-check ${has && verification !== "pending" ? (verification === "matched" ? "matched" : "not-matched") : ""}`}
+                  className={`ledger-check ${has && verification ? (verification === "matched" ? "matched" : "not-matched") : ""}`}
                   >
                     {status || "填写完整发票号后将自动带出日期和金额"}
                   </p>

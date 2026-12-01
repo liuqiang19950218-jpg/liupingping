@@ -1,3 +1,9 @@
+import { requireAuth, requireWriteAccess } from "../../../../lib/server/auth/guard";
+import { withPostgresTransaction } from "../../../../db/postgres";
+import { authorizeReconciliation, lockWriteSession, creationSource } from "../../../../lib/server/auth/write-policy";
+import { authorizeAttachmentRead, deleteAttachment } from "../../../../lib/server/auth/attachments";
+import { handleRouteError } from "../../../../lib/server/recon/errors";
+import { handleRouteError as authRouteError } from "../../../../lib/server/recon/errors";
 import { env } from "cloudflare:workers";
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -46,8 +52,15 @@ async function errorFrom(response: Response, fallback: string) {
 }
 
 export async function POST(request: Request) {
+  try { await requireAuth(request); } catch (error) { return authRouteError(error, {}); }
   try {
+    const auth = await requireWriteAccess(request);
     const form = await request.formData();
+    const reconciliationId = String(form.get("reconciliationId") ?? "");
+    if (!/^[0-9a-f-]{36}$/i.test(reconciliationId)) return Response.json({error:"缺少对账记录标识"}, {status:400});
+    return await withPostgresTransaction(async client => {
+    await lockWriteSession(client, auth);
+    await authorizeReconciliation(client, auth, reconciliationId);
     const file = form.get("file");
     if (!(file instanceof File)) return Response.json({ error: "请选择图片文件。" }, { status: 400 });
     if (!signatures.some((item) => item.contentType === file.type)) return Response.json({ error: "仅支持 JPG、PNG、WEBP 图片。" }, { status: 415 });
@@ -62,24 +75,29 @@ export async function POST(request: Request) {
     if (!response.ok) return Response.json({ error: await errorFrom(response, "图片上传失败，请重试。") }, { status: response.status === 401 ? 503 : response.status });
     const payload = await response.json() as { key: string; contentType: string; size: number };
     if (!safeKey(payload.key) || payload.contentType !== detected.contentType || payload.size !== bytes.byteLength) throw new Error("附件存储服务返回无效结果。");
+    await client.query("INSERT INTO recon.account_attachments(object_key,reconciliation_id,created_by_account_id,data_source) VALUES($1,$2,$3,$4)", [payload.key,reconciliationId,auth.accountId,creationSource(auth)]);
     return Response.json(payload, { status: 201 });
+    });
   } catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : "图片上传失败，请重试。" }, { status: 500 });
+    return handleRouteError(error, {});
   }
 }
 
 export async function GET(request: Request) {
+  try { await requireAuth(request); } catch (error) { return authRouteError(error, {}); }
   const key = keyFrom(request);
   if (!safeKey(key)) return Response.json({ error: "附件引用无效。" }, { status: 400 });
   try {
+    const auth = await requireAuth(request);
+    await withPostgresTransaction(async client => { await lockWriteSession(client, auth); await authorizeAttachmentRead(client, auth, key); });
     const response = await proxy(`/internal/attachments?key=${encodeURIComponent(key)}`);
     if (!response.ok) return Response.json({ error: await errorFrom(response, "图片读取失败。") }, { status: response.status === 401 ? 503 : response.status });
-    const headers: Record<string, string> = { "content-type": response.headers.get("content-type") || "application/octet-stream", "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" };
+    const headers: Record<string, string> = { "content-type": response.headers.get("content-type") || "application/octet-stream", "cache-control": "no-store", "x-content-type-options": "nosniff" };
     const contentLength = response.headers.get("content-length");
     if (contentLength) headers["content-length"] = contentLength;
     return new Response(response.body, { headers });
   } catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : "图片读取失败。" }, { status: 500 });
+    return handleRouteError(error, {});
   }
 }
 
@@ -87,9 +105,9 @@ export async function DELETE(request: Request) {
   const key = keyFrom(request);
   if (!safeKey(key)) return Response.json({ error: "附件引用无效。" }, { status: 400 });
   try {
-    const response = await proxy(`/internal/attachments?key=${encodeURIComponent(key)}`, { method: "DELETE" });
-    if (!response.ok) return Response.json({ error: await errorFrom(response, "图片删除失败。") }, { status: response.status === 401 ? 503 : response.status });
+    const auth = await requireWriteAccess(request);
+    await withPostgresTransaction(async client => { await lockWriteSession(client, auth); await deleteAttachment(client, auth, key); });
     return Response.json({ ok: true });
   }
-  catch (error) { return Response.json({ error: error instanceof Error ? error.message : "图片删除失败。" }, { status: 500 }); }
+  catch (error) { return handleRouteError(error, {}); }
 }

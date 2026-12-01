@@ -1,6 +1,9 @@
+import { canEditRegion, type AuthContext } from "../auth/context";
+import { authorizeReconciliation, lockWriteSession } from "../auth/write-policy";
 import { createHash, randomUUID } from "node:crypto";
-import { withPostgresClient, withPostgresTransaction } from "../../../db/postgres";
+import { withPostgresTransaction } from "../../../db/postgres";
 import { ApiError, conflict, invalidInput, notFound } from "./errors";
+import { enforceLedgerVerification } from "./write";
 import { crossQuarterAccountSetMatchMode, previousQuarterCode } from "../../previous-quarter-transfer-rules.mjs";
 
 type SqlClient = { query: (sql: string, params?: unknown[]) => Promise<{ rowCount: number | null; rows: Record<string, unknown>[] }> };
@@ -9,7 +12,7 @@ type Target = { id: string; quarter: string; previousQuarter: string; accountSet
 type MatchMode = "EXACT_ACCOUNT_SET" | "EQUIVALENT_ACCOUNT_SET";
 type Source = { id: string; sequence: string | null; region: string | null; timepoint: string | null; companyReceivable: string | null; customerBookAmount: string | null; accountSet: string; matchMode: MatchMode };
 
-const previewTokens = new Map<string, { expiresAt: number; targetId: string; sourceId: string; targetQuarter: string; previousQuarter: string; snapshot: string }>();
+const previewTokens = new Map<string, { expiresAt: number; targetId: string; sourceId: string; accountId: string; targetQuarter: string; previousQuarter: string; snapshot: string }>();
 const CONCURRENT = (message = "本季度差额明细已被其他用户更新，请重新预览后再操作。") => new ApiError(409, "CONCURRENT_CHANGE", message);
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -55,10 +58,10 @@ async function itemsForPreview(client: SqlClient, targetId: string, sourceId: st
   const [sourceResult, targetResult] = await Promise.all([
     client.query(`SELECT d.id::text, d.category, d.invoice_no, to_char(d.invoice_date, 'YYYY-MM-DD') AS invoice_date,
                          d.difference_amount::text, d.difference_description, d.version
-                  FROM recon.difference_items d WHERE d.reconciliation_id = $1 ORDER BY d.created_at, d.id`, [sourceId]),
+                  FROM recon.difference_items d WHERE d.reconciliation_id = $1 AND d.deleted_at IS NULL ORDER BY d.created_at, d.id`, [sourceId]),
     client.query(`SELECT d.id::text, d.invoice_no, d.version,
                          d.source_payload #>> '{transfer_previous_quarter,source_difference_item_id}' AS source_difference_item_id
-                  FROM recon.difference_items d WHERE d.reconciliation_id = $1 ORDER BY d.created_at, d.id`, [targetId]),
+                  FROM recon.difference_items d WHERE d.reconciliation_id = $1 AND d.deleted_at IS NULL ORDER BY d.created_at, d.id`, [targetId]),
   ]);
   const transferred = new Set(targetResult.rows.map((row) => row.source_difference_item_id).filter(Boolean).map(String));
   const invoiceNos = new Set(targetResult.rows.map((row) => row.invoice_no).filter((value): value is string => typeof value === "string" && value !== ""));
@@ -76,27 +79,29 @@ async function itemsForPreview(client: SqlClient, targetId: string, sourceId: st
   return { items, snapshot: digest({ source: sourceResult.rows.map((row) => [row.id, row.version]), target: targetResult.rows.map((row) => [row.id, row.version, row.invoice_no, row.source_difference_item_id]) }) };
 }
 
-export async function previewPreviousQuarterTransfer(quarter: string, targetId: string, sourceId?: string) {
-  return withPostgresClient(async (client) => {
+export async function previewPreviousQuarterTransfer(auth: AuthContext, quarter: string, targetId: string, sourceId?: string) {
+  return withPostgresTransaction(async (client) => {
+    await lockWriteSession(client, auth);
+    await authorizeReconciliation(client, auth, targetId);
     const target = await targetFor(client, quarter, targetId);
-    const sources = await matchingSources(client, target);
+    const sources = (await matchingSources(client, target)).filter(source => canEditRegion(auth, source.region));
     if (!sources.length) return { matchStatus: "ZERO_MATCH" as const, target, candidates: [], items: [], previewToken: null };
     if (sources.length > 1 && !sourceId) return { matchStatus: "MULTI_MATCH" as const, target, candidates: sources, items: [], previewToken: null };
     const source = sources.find((candidate) => candidate.id === sourceId) ?? (sources.length === 1 ? sources[0] : null);
     if (!source) throw conflict("所选来源客户不属于上一季度精确匹配结果");
     const { items, snapshot } = await itemsForPreview(client, target.id, source.id);
     const token = randomUUID();
-    previewTokens.set(token, { expiresAt: Date.now() + 15 * 60_000, targetId: target.id, sourceId: source.id, targetQuarter: target.quarter, previousQuarter: target.previousQuarter, snapshot });
+    previewTokens.set(token, { accountId: auth.accountId, expiresAt: Date.now() + 15 * 60_000, targetId: target.id, sourceId: source.id, targetQuarter: target.quarter, previousQuarter: target.previousQuarter, snapshot });
     return { matchStatus: "READY" as const, target, source, candidates: sources, items, previewToken: token, accountMatchMode: source.matchMode };
   });
 }
 
-export async function executePreviousQuarterTransfer(quarter: string, targetId: string, input: Record<string, unknown>) {
+export async function executePreviousQuarterTransfer(auth: AuthContext, quarter: string, targetId: string, input: Record<string, unknown>) {
   const token = typeof input.previewToken === "string" ? input.previewToken : "";
   const selected = Array.isArray(input.sourceDifferenceItemIds) && input.sourceDifferenceItemIds.every((id) => typeof id === "string") ? [...new Set(input.sourceDifferenceItemIds as string[])] : [];
   const preview = previewTokens.get(token);
   previewTokens.delete(token);
-  if (!preview || preview.expiresAt < Date.now() || preview.targetQuarter !== quarter || preview.targetId !== targetId) throw conflict("预检令牌无效、已过期或目标已变化（PREVIEW_REQUIRED）");
+  if (!preview || preview.accountId !== auth.accountId || preview.expiresAt < Date.now() || preview.targetQuarter !== quarter || preview.targetId !== targetId) throw conflict("预检令牌无效、已过期或目标已变化（PREVIEW_REQUIRED）");
   if (!selected.length) throw invalidInput("请至少选择一条可转入差额明细");
   if (selected.some((id) => !UUID_RE.test(id))) throw invalidInput("来源差额明细标识无效");
 
@@ -104,19 +109,22 @@ export async function executePreviousQuarterTransfer(quarter: string, targetId: 
     // Serializable predicate checks catch a concurrently inserted target row;
     // explicit row locks below keep the ordinary path narrowly scoped.
     await client.query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
+    await lockWriteSession(client, auth);
+    await authorizeReconciliation(client, auth, targetId);
     const target = await targetFor(client, quarter, targetId);
     // The target row is the serialization point. This is a row lock only, never
     // a quarter/table/advisory lock; a second batch re-checks after it waits.
     await client.query(`SELECT id FROM recon.reconciliations WHERE id = $1 FOR UPDATE`, [target.id]);
-    const sources = await matchingSources(client, target);
+    const sources = (await matchingSources(client, target)).filter(source => canEditRegion(auth, source.region));
     const source = sources.find((candidate) => candidate.id === preview.sourceId);
     if (!source || target.previousQuarter !== preview.previousQuarter) throw CONCURRENT();
     await client.query(`SELECT id FROM recon.reconciliations WHERE id = $1 FOR KEY SHARE`, [source.id]);
     await client.query(`SELECT id FROM recon.difference_items WHERE reconciliation_id = $1 FOR UPDATE`, [target.id]);
     const sourceItems = await client.query(
-      `SELECT d.id::text, d.category, d.invoice_no, d.invoice_date, d.difference_amount::text, d.difference_description, d.version
+      `SELECT d.id::text, d.category, d.invoice_no, to_char(d.invoice_date, 'YYYY-MM-DD') AS invoice_date,
+              d.difference_amount::text, d.difference_description, d.version
        FROM recon.difference_items d
-       WHERE d.reconciliation_id = $1 AND d.id = ANY($2::uuid[]) FOR UPDATE`, [source.id, selected],
+       WHERE d.deleted_at IS NULL AND d.reconciliation_id = $1 AND d.id = ANY($2::uuid[]) FOR UPDATE`, [source.id, selected],
     );
     if (sourceItems.rows.length !== selected.length) throw CONCURRENT("上一季度差额明细已变化，请重新预览后再操作。");
     const before = await itemsForPreview(client, target.id, source.id);
@@ -127,13 +135,19 @@ export async function executePreviousQuarterTransfer(quarter: string, targetId: 
     const batchId = randomUUID();
     const targetIds: string[] = [];
     for (const item of sourceItems.rows) {
+      const verified = await enforceLedgerVerification(
+        client, target.quarter, String(item.category),
+        item.invoice_no === null ? null : String(item.invoice_no),
+        item.invoice_date === null ? null : String(item.invoice_date),
+        item.difference_amount === null ? null : String(item.difference_amount),
+      );
       const inserted = await client.query(
         `INSERT INTO recon.difference_items
            (reconciliation_id, category, invoice_no, invoice_date, difference_amount, difference_description, verification_status, attachment_keys, source_payload)
-         VALUES ($1, $2, $3, $4, $5::numeric, $6, 'not_applicable', '[]'::jsonb,
-           jsonb_build_object('transfer_previous_quarter', jsonb_build_object('source_quarter', $7::text, 'source_difference_item_id', $8::text, 'source_reconciliation_id', $9::text, 'batch_id', $10::text)))
+         VALUES ($1, $2, $3, $4, $5::numeric, $6, $7, '[]'::jsonb,
+           jsonb_build_object('transfer_previous_quarter', jsonb_build_object('source_quarter', $8::text, 'source_difference_item_id', $9::text, 'source_reconciliation_id', $10::text, 'batch_id', $11::text)))
          RETURNING id::text`,
-        [target.id, item.category, item.invoice_no, item.invoice_date, item.difference_amount, item.difference_description, target.previousQuarter, item.id, source.id, batchId],
+        [target.id, item.category, item.invoice_no, item.invoice_date, item.difference_amount, item.difference_description, verified.verificationStatus, target.previousQuarter, item.id, source.id, batchId],
       );
       targetIds.push(String(inserted.rows[0].id));
     }

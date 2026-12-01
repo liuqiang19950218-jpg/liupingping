@@ -13,7 +13,7 @@ test("import history reads every database batch instead of browser storage", asy
   assert.doesNotMatch(dashboard, /readImportHistory|backfillImportHistory|localStorage/);
   assert.match(route, /FROM recon\.import_batches b/);
   assert.match(route, /LEFT JOIN recon\.quarters/);
-  assert.match(route, /LEFT JOIN recon\.users/);
+  assert.doesNotMatch(route, /LEFT JOIN recon\.users/);
   assert.match(route, /b\.source_sha256/);
   assert.match(route, /b\.error_count/);
   assert.doesNotMatch(route, /data_type = ANY/);

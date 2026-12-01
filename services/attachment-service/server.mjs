@@ -88,9 +88,7 @@ export function createAttachmentService({ root, token, databaseUrl, thresholds =
         return response.end(image.bytes);
       }
       if (request.method === "DELETE" && requestUrl.pathname === "/internal/attachments") {
-        await attachmentStorage.remove(key);
-        response.writeHead(204);
-        return response.end();
+        return json(response, 410, { error: "附件必须通过 V3 业务接口软删除，原文件保留用于恢复。" });
       }
       return json(response, 405, { error: "不支持的请求方法。" });
     } catch (error) {

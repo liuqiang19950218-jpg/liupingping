@@ -1,3 +1,4 @@
+import { requireWriteAccess } from "../../../../../../../../lib/server/auth/guard";
 import {
   isValidQuarterCode,
   isValidUuid,
@@ -28,14 +29,14 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
   try {
     const body = await readJsonBody(request);
-    const item = await updateDifferenceItem(code, id, itemId, body);
+    const item = await updateDifferenceItem(await requireWriteAccess(request), code, id, itemId, body);
     return Response.json({ quarter: code, reconciliationId: id, item }, { headers: corsHeaders });
   } catch (error) {
     return handleRouteError(error, corsHeaders);
   }
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
+export async function DELETE(request: Request, context: RouteContext) {
   const { code, id, itemId } = await context.params;
   if (!isValidQuarterCode(code) || !isValidUuid(id) || !isValidUuid(itemId)) {
     return Response.json(
@@ -44,7 +45,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
     );
   }
   try {
-    const result = await deleteDifferenceItem(code, id, itemId);
+    const result = await deleteDifferenceItem(await requireWriteAccess(request), code, id, itemId);
     return Response.json(result, { headers: corsHeaders });
   } catch (error) {
     return handleRouteError(error, corsHeaders);

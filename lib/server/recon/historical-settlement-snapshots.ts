@@ -1,3 +1,4 @@
+import { regionFilter, type RegionScope } from "../auth/context";
 import { withPostgresClient } from "../../../db/postgres";
 
 type HistoricalSnapshotRow = {
@@ -38,7 +39,11 @@ export type HistoricalSettlementPeriods = {
 
 // Read one internally consistent, sealed version for every quarter. The CTE is
 // per-quarter, so a total row and region rows can never be mixed across versions.
-export async function listHistoricalSettlementSnapshots(): Promise<HistoricalSettlementPeriods> {
+export async function listHistoricalSettlementSnapshots(scope: RegionScope = { kind: "ALL" }): Promise<HistoricalSettlementPeriods> {
+  const filter = regionFilter(scope, "snapshot.region", 1);
+  const visibility = scope.kind === "ALL"
+    ? "snapshot.sealed = TRUE"
+    : `snapshot.sealed = TRUE AND snapshot.record_type = 'region' AND ${filter.sql}`;
   const result = await withPostgresClient((client) => client.query<HistoricalSnapshotRow>(`
     WITH latest_sealed_versions AS (
       SELECT period_year, period_quarter, MAX(snapshot_version) AS snapshot_version
@@ -62,12 +67,12 @@ export async function listHistoricalSettlementSnapshots(): Promise<HistoricalSet
       ON latest.period_year = snapshot.period_year
       AND latest.period_quarter = snapshot.period_quarter
       AND latest.snapshot_version = snapshot.snapshot_version
-    WHERE snapshot.sealed = TRUE
+    WHERE ${visibility}
     ORDER BY snapshot.period_year ASC,
       snapshot.period_quarter ASC,
       CASE snapshot.record_type WHEN 'total' THEN 0 ELSE 1 END ASC,
       snapshot.source_row ASC
-  `));
+  `, filter.params));
 
   const periods = new Map<number, HistoricalSettlementPeriods["periods"][number]>();
   for (const row of result.rows) {
@@ -92,6 +97,18 @@ export async function listHistoricalSettlementSnapshots(): Promise<HistoricalSet
         settlementRate: row.settlement_rate,
       };
     } else {
+      if (scope.kind === "SELECTED") {
+        const prior = period.total;
+        const customerTotal = (prior?.customerTotal ?? 0) + row.customer_total;
+        const settledCount = (prior?.settledCount ?? 0) + row.settled_count;
+        const unclassifiedCount = (prior?.unclassifiedCount ?? 0) + row.unclassified_count;
+        const unsettledCount = prior?.unsettledCount === null || row.unsettled_count === null
+          ? null : (prior?.unsettledCount ?? 0) + row.unsettled_count;
+        period.total = {
+          customerTotal, settledCount, unsettledCount, unclassifiedCount,
+          settlementRate: customerTotal ? ((settledCount / customerTotal) * 100).toFixed(2) : "0.00",
+        };
+      }
       period.regions.push({
         region: row.region,
         customerTotal: row.customer_total,

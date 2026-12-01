@@ -229,7 +229,7 @@ test("PostgreSQL frontend ledger path posts quarter-scoped import and on-demand 
 
 test("ledger import quarter is selected and validated from PostgreSQL, never legacy archive storage", async () => {
   const page = await readFile(new URL("../app/QuarterlyReconciliation.tsx", import.meta.url), "utf8");
-  assert.match(page, /reconciliationApi\.listQuarters\(controller\.signal\)/);
+  assert.match(page, /reconciliationApi\.listQuarters\(controller\.signal, "operational"\)/);
   assert.match(page, /const \[postgresQuarters, setPostgresQuarters\]/);
   assert.match(page, /const preferredQuarter = localStorage\.getItem\(PG_SELECTED_QUARTER_KEY\)/);
   assert.match(page, /const quarterCode = toPostgresQuarterCode\(activeQuarter\)/);

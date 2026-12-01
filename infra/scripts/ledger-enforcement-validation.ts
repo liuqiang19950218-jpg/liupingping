@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { withPostgresClient, withPostgresTransaction } from "../../db/postgres";
 import { createDifferenceItem } from "../../lib/server/recon/write";
 import { verifyLedgerInvoice } from "../../lib/server/ledger/ledger";
+import { readAuthContext } from "../../lib/server/auth/accounts";
 
 const log = (s: string) => console.log(s);
 
@@ -22,6 +23,11 @@ async function main() {
   });
   log(`[target DB] ${db}`);
   assert.match(db, /ledger_runtime_test_20260828/);
+  const sessionToken = process.env.RECON_TEST_SESSION_TOKEN;
+  assert.ok(sessionToken, "独立测试库必须提供 RECON_TEST_SESSION_TOKEN");
+  const auth = await readAuthContext(`recon_session=${sessionToken}`);
+  assert.ok(auth, "独立测试库会话无效或已过期");
+  assert.equal(auth.accountType, "ADMIN_ACCOUNT", "验证账号必须有权操作测试对账记录");
 
   // A real historical invoice from V1 (000013 / 2011-07-22 / 2940.00) and a
   // guaranteed-not-in-ledger probe.
@@ -63,7 +69,7 @@ async function main() {
 
   // CASE A: real historical invoice in required category (transit) -> success, matched
   // NOTE: createDifferenceItem manages its own transaction; it is NOT passed a client.
-  const created = await createDifferenceItem("2026-Q2", testRecId, {
+  const created = await createDifferenceItem(auth, "2026-Q2", testRecId, {
     category: "transit",
     invoiceNo: "000013",
     invoiceDate: "2011-07-22",
@@ -78,7 +84,7 @@ async function main() {
   // CASE B: nonexistent invoice -> rejected, nothing inserted
   let bRejected = false;
   try {
-    await createDifferenceItem("2026-Q2", testRecId, {
+    await createDifferenceItem(auth, "2026-Q2", testRecId, {
       category: "transit",
       invoiceNo: "NF-FORGE-TEST-999",
       invoiceDate: "2026-05-01",
@@ -102,7 +108,7 @@ async function main() {
   // re-created via this API — they are enforced on UPDATE via item.category.
   let cRejected = false;
   try {
-    await createDifferenceItem("2026-Q2", testRecId, {
+    await createDifferenceItem(auth, "2026-Q2", testRecId, {
       category: "returned", // new taxonomy, required verification
       invoiceNo: "NF-FORGE-TEST-999",
       invoiceDate: "2026-05-01",

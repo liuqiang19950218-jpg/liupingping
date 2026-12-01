@@ -1,3 +1,5 @@
+import type { AuthContext } from "../auth/context";
+import { withAdminTransaction } from "../auth/write-policy";
 // Phase 2H.1 backend A: import 资料提供情况表 (material status) -> recon.material_status.
 //
 // Legacy behavior reproduced (QuarterlyReconciliation.tsx importMaterials):
@@ -33,7 +35,7 @@ import {
   sourceRowKey,
   sourceSha256,
 } from "./remaining-imports-common";
-import { withPostgresTransaction } from "../../../db/postgres";
+
 import { invalidInput, notFound, conflict } from "./errors";
 
 const ACCOUNT_ALIASES = ["账套"];
@@ -93,7 +95,7 @@ function parseRows(headers: string[], rows: unknown[][]): MaterialImportRow[] {
   return out;
 }
 
-export async function importQuarterMaterials(
+export async function importQuarterMaterials(auth: AuthContext,
   quarterCode: string,
   payload: { sourceFileName: string; headers: string[]; rows: unknown[][] },
 ): Promise<Record<string, unknown>> {
@@ -109,7 +111,7 @@ export async function importQuarterMaterials(
   const normalized = parseRows(headers, rows);
   const sourceHash = sourceSha256(sourceFileName, headers, rows);
 
-  return withPostgresTransaction(async (client) => {
+  return withAdminTransaction(auth, async (client) => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
       `remaining-imports:${quarterCode}:material`,
     ]);
@@ -242,7 +244,7 @@ async function upsertMaterialStatus(
   const provided = materialProvided(rawValue);
   const existing = await client.query(
     `SELECT id FROM recon.material_status
-     WHERE reconciliation_id = $1 AND material_type = $2
+     WHERE reconciliation_id = $1 AND material_type = $2 AND deleted_at IS NULL
      ORDER BY created_at ASC, id ASC LIMIT 1`,
     [target.id, materialType],
   );

@@ -1,0 +1,38 @@
+{
+  "schema": "recon",
+  "tables": {
+    "schema_migrations": {"kind":"migration_metadata","grant":""},
+    "migration_checksums": {"kind":"migration_metadata","grant":""},
+    "users": {"kind":"legacy_identity","grant":""},
+    "roles": {"kind":"legacy_identity","grant":""},
+    "user_roles": {"kind":"legacy_identity","grant":""},
+    "quarters": {"kind":"business","grant":"SI"},
+    "regions": {"kind":"business","grant":"SI"},
+    "account_sets": {"kind":"business","grant":"SI"},
+    "customers": {"kind":"business","grant":"SI"},
+    "import_batches": {"kind":"business","grant":"SI","update":["status","inserted_count","updated_count","skipped_count"]},
+    "reconciliations": {"kind":"business","grant":"SI","update":["company_receivable","customer_book_amount","reconciliation_difference","reconciliation_status","solution_date","solution","bad_debt_amount","bad_debt_reason","adjustment_amount","adjustment_reason","financial_attention","process_stage","owner_name","manual_resolution_status","updated_at","version"]},
+    "ledger_invoices": {"kind":"business","grant":"S"},
+    "difference_items": {"kind":"business","grant":"SI","update":["category","invoice_no","invoice_date","difference_amount","difference_description","attachment_keys","verification_status","updated_at","version","deleted_at","deleted_by_account_id","deleted_reason"]},
+    "followup_items": {"kind":"business","grant":"SI","update":["follow_status","risk_level","process_stage","expected_complete_at","next_follow_up_at","latest_follow_up_at","closed_at","updated_at","version","deleted_at","deleted_by_account_id","deleted_reason"]},
+    "followup_events": {"kind":"business","grant":"SI"},
+    "material_status": {"kind":"business","grant":"SI","update":["provided","raw_value","source_batch_id","updated_at","deleted_at","deleted_by_account_id","deleted_reason"]},
+    "file_objects": {"kind":"legacy_attachment","grant":""},
+    "audit_logs": {"kind":"audit","grant":"I"},
+    "legacy_snapshots": {"kind":"legacy_migration","grant":""},
+    "migration_manifests": {"kind":"business_migration_audit","grant":"SI"},
+    "spd_dashboard_rows": {"kind":"business","grant":"SI","update":["deleted_at","deleted_by_account_id","deleted_reason"]},
+    "ledger_datasets": {"kind":"business","grant":"SI","update":["is_active"]},
+    "ledger_verification_entries": {"kind":"business","grant":"SI"},
+    "auth_accounts": {"kind":"authentication","grant":"S","update":["password_hash","password_changed_at","active","session_limit","updated_at"]},
+    "auth_sessions": {"kind":"authentication","grant":"SI","update":["revoked_at","revoked_reason"]},
+    "auth_login_attempts": {"kind":"authentication","grant":"SI"},
+    "auth_audit_logs": {"kind":"audit","grant":"I"},
+    "account_attachments": {"kind":"attachment","grant":"SI","update":["deleted_at","deleted_by_account_id","deleted_reason"]}
+  },
+  "sequences": {
+    "audit_logs_id_seq": {"usage":true,"select":false,"update":false},
+    "auth_login_attempts_id_seq": {"usage":true,"select":false,"update":false},
+    "auth_audit_logs_id_seq": {"usage":true,"select":false,"update":false}
+  }
+}

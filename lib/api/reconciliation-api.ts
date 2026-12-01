@@ -202,8 +202,8 @@ async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSi
 }
 
 export const differenceAttachmentApi = {
-  upload: async (file: File): Promise<{ key: string; contentType: string; size: number }> => {
-    const body = new FormData(); body.append("file", file);
+  upload: async (file: File, reconciliationId: string): Promise<{ key: string; contentType: string; size: number }> => {
+    const body = new FormData(); body.append("file", file); body.append("reconciliationId", reconciliationId);
     const response = await fetch("/api/attachments/images", { method: "POST", body });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(typeof payload?.error === "string" ? payload.error : "图片上传失败，请重试。");
@@ -216,9 +216,18 @@ export const differenceAttachmentApi = {
   },
 };
 const base = (quarter: string, id?: string) => `/api/quarter/${encodeURIComponent(quarter)}/reconciliations${id ? `/${encodeURIComponent(id)}` : ""}`;
+export type ReadPurpose = "dashboard" | "operational";
+export type RegionSummary = { region: string; customerCount: number; settledCount: number; unsettledCount: number; unreconciledCount: number; companyReceivable: string; settledReceivable: string; unreconciledAmount: string; pendingConfirmationAmount: string; unresolvedDifferenceAmount: string; adjustmentAmount: string; badDebtAmount: string; lostInvoiceAmount: string; transitAmount: string; returnedAmount: string; instrumentAmount: string; otherAmount: string; effectiveReplyCount: number; materialCollectedCount: number; overdueCustomerCount: number; overdueAmount: string };
+export type CockpitFilters = { region: string; accountSet: string; owner: string; customer: string; cleared: string; follow: string };
+export type CockpitMetrics = { total: number; clear: number; unclear: number; rate: number; reconciliationTotal: number; settledReceivable: number; amountRate: number; pendingConfirmation: number; unsettledDifferenceAmount: number; unresolved: number; adjustmentAmount: number; badDebtAmount: number; lostInvoiceAmount: number; unaccounted: number; allCustomerCount: number };
+export type CockpitRegion = Omit<CockpitMetrics, "unaccounted" | "allCustomerCount"> & { region: string; customerCount: number; allCustomerCount: number; settledCount: number; unsettledCount: number; unreconciledCount: number; companyReceivable: number; unreconciledAmount: number; effectiveReplyCount: number; materialCollectedCount: number; overdueCustomerCount: number; overdueAmount: number };
+export type CockpitSummary = { quarter: string; metrics: CockpitMetrics; regions: CockpitRegion[]; categories: { name: string; color: string; value: number }[] };
+const purposePath = (quarter: string, purpose: ReadPurpose, resource: string) => purpose === "dashboard" ? `/api/quarter/${encodeURIComponent(quarter)}/${resource}` : `/api/quarter/${encodeURIComponent(quarter)}/operational/${resource}`;
 export const reconciliationApi = {
-  listQuarters: (signal?: AbortSignal) => request<{ quarters: Quarter[] }>("/api/quarters", {}, signal),
-  list: (quarter: string, signal?: AbortSignal) => request<{ quarter: string; reconciliations: Reconciliation[] }>(base(quarter), {}, signal),
+  getDashboardSummary: (quarter: string, signal?: AbortSignal) => request<{ quarter: string; regions: RegionSummary[] }>(`/api/quarter/${encodeURIComponent(quarter)}/dashboard-summary`, {}, signal),
+  getCockpitSummary: (quarter: string, filters: CockpitFilters, signal?: AbortSignal) => request<CockpitSummary>(`/api/quarter/${encodeURIComponent(quarter)}/cockpit-summary?${new URLSearchParams(filters)}`, {}, signal),
+  listQuarters: (signal?: AbortSignal, purpose: ReadPurpose = "dashboard") => request<{ quarters: Quarter[] }>(`/api/quarters?purpose=${purpose}`, {}, signal),
+  list: (quarter: string, signal?: AbortSignal, purpose: ReadPurpose = "dashboard") => request<{ quarter: string; reconciliations: Reconciliation[] }>(purpose === "dashboard" ? base(quarter) : purposePath(quarter,purpose,"reconciliations"), {}, signal),
   importQuarter: (quarter: string, body: { sourceFileName: string; headers: string[]; rows: unknown[][] }) => request<QuarterImportResult>(`/api/quarter/${encodeURIComponent(quarter)}/import`, { method: "POST", body: JSON.stringify(body) }),
   patch: (quarter: string, id: string, body: Partial<Pick<Reconciliation, "customerBookAmount" | "reconciliationStatus" | "badDebtAmount" | "badDebtReason" | "adjustmentAmount" | "adjustmentReason" | "solution" | "solutionDate" | "ownerName" | "manualResolutionStatus" | "financeAttention">>) => request<{ quarter: string; reconciliation: Reconciliation }>(base(quarter, id), { method: "PATCH", body: JSON.stringify(body) }),
   listDifferenceItems: (quarter: string, id: string, signal?: AbortSignal) => request<{ items: DifferenceItem[] }>(`${base(quarter, id)}/difference-items`, {}, signal),
@@ -232,10 +241,10 @@ export const reconciliationApi = {
   updateFollowup: (quarter: string, id: string, body: Partial<Followup> & { event?: Omit<FollowupEvent, "id"> }) => request(`${base(quarter, id)}/followups`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteFollowup: (quarter: string, id: string) => request(`${base(quarter, id)}/followups`, { method: "DELETE" }),
   createFollowupEvent: (quarter: string, id: string, body: Omit<FollowupEvent, "id">) => request(`${base(quarter, id)}/followups/events`, { method: "POST", body: JSON.stringify(body) }),
-  getMaterialStatus: (quarter: string, id?: string, signal?: AbortSignal) => request<{ material: MaterialStatus[] }>(id ? `${base(quarter, id)}/material-status` : `/api/quarter/${encodeURIComponent(quarter)}/material-status`, {}, signal),
-  listQuarterDifferenceItems: (quarter: string, signal?: AbortSignal) => request<{ quarter: string; count: number; items: QuarterDifferenceItem[] }>(`/api/quarter/${encodeURIComponent(quarter)}/difference-items`, {}, signal),
-  listQuarterFollowups: (quarter: string, signal?: AbortSignal) => request<{ quarter: string; count: number; eventCount: number; items: QuarterFollowupItem[] }>(`/api/quarter/${encodeURIComponent(quarter)}/followups`, {}, signal),
-  getSpdDashboard: (quarter: string, signal?: AbortSignal) => request<SpdDashboardData>(`/api/quarter/${encodeURIComponent(quarter)}/spd-dashboard`, {}, signal),
+  getMaterialStatus: (quarter: string, id?: string, signal?: AbortSignal, purpose: ReadPurpose = "dashboard") => request<{ material: MaterialStatus[] }>(id ? `${base(quarter, id)}/material-status` : purposePath(quarter,purpose,"material-status"), {}, signal),
+  listQuarterDifferenceItems: (quarter: string, signal?: AbortSignal, purpose: ReadPurpose = "dashboard") => request<{ quarter: string; count: number; items: QuarterDifferenceItem[] }>(purposePath(quarter,purpose,"difference-items"), {}, signal),
+  listQuarterFollowups: (quarter: string, signal?: AbortSignal, purpose: ReadPurpose = "dashboard") => request<{ quarter: string; count: number; eventCount: number; items: QuarterFollowupItem[] }>(purpose === "dashboard" ? `/api/quarter/${encodeURIComponent(quarter)}/dashboard-followups` : purposePath(quarter,purpose,"followups"), {}, signal),
+  getSpdDashboard: (quarter: string, signal?: AbortSignal, purpose: ReadPurpose = "dashboard") => request<SpdDashboardData>(purposePath(quarter,purpose,"spd-dashboard"), {}, signal),
   verifyLedgerInvoice: (quarter: string, body: { invoiceNo?: string; invoiceDate?: string; amount?: string }, signal?: AbortSignal) => request<LedgerVerificationResult>(`/api/quarter/${encodeURIComponent(quarter)}/ledger/verify`, { method: "POST", body: JSON.stringify(body) }, signal),
   resolveLedgerInvoices: (quarter: string, invoiceNumbers: string[], signal?: AbortSignal) => request<{ results: LedgerInvoiceResolution[] }>(`/api/quarter/${encodeURIComponent(quarter)}/ledger/resolve`, { method: "POST", body: JSON.stringify({ invoiceNumbers }) }, signal),
   importQuarterLedger: (quarter: string, body: { sourceFiles: LedgerSourceFileInput[] }) => request<QuarterLedgerImportResult>(`/api/quarter/${encodeURIComponent(quarter)}/ledger/import`, { method: "POST", body: JSON.stringify(body) }),
