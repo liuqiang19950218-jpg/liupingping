@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { detailScopeLabel } from "../lib/detail-scope-summary";
 import { type CockpitRow } from "./cockpit-data";
 import { reconciliationApi, type CockpitSummary } from "../lib/api/reconciliation-api";
 import { moneyToCents, useDashboardData } from "./dashboard-postgres-data";
@@ -661,7 +662,7 @@ export function ManagementCockpit({ activeTab, onTabChange, isAdmin, ownRegions 
           </span>
         </section>
       )}
-      {agingBucket && <AgingDetailDrawer bucket={agingBucket} onClose={() => setAgingBucket(null)} onOpenReconciliation={openAgingReconciliation} formatAmount={money} />}
+      {agingBucket && <AgingDetailDrawer detailLabel={detailScopeLabel(isAdmin, ownRegions, "客户")} bucket={agingBucket} onClose={() => setAgingBucket(null)} onOpenReconciliation={openAgingReconciliation} formatAmount={money} />}
       {modal && (
         <div
           className="cockpit-modal"

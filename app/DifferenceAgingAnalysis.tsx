@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { agingScopeSummary } from "../lib/detail-scope-summary";
 
 type CustomerDifferenceGroup = {
   key: string;
@@ -28,8 +29,8 @@ export function DifferenceAgingAnalysisCard({ buckets, onOpen, formatAmount }: C
     <div className="aging-list" aria-label="差额账龄分析">
       {buckets.map((bucket) => {
         const width = maxAmount ? Math.max((bucket.amount / maxAmount) * 100, bucket.amount ? 3 : 0) : 0;
-        return <button className={`aging-row ${bucket.level}`} key={bucket.level} type="button" onClick={() => bucket.details.length && onOpen(bucket)} disabled={!bucket.details.length} title={bucket.details.length ? `${bucket.label}：点击查看总表明细` : "当前账龄区间暂无差额明细"}>
-          <span className="aging-name"><strong>{bucket.label}</strong><i>{bucket.status}</i></span>
+        return <button className={`aging-row ${bucket.level}`} key={bucket.level} type="button" onClick={() => onOpen(bucket)} title={bucket.customerCount ? `${bucket.label}：点击查看总表明细` : "当前账龄区间暂无差额明细"}>
+          <span className="aging-name"><strong>{bucket.label}</strong><i>{bucket.status} · {bucket.customerCount}家客户</i></span>
           <span className="aging-track"><span style={{ width: `${width}%` }} /></span>
           <span className="aging-amount">{formatAmount(bucket.amount)}</span>
           <span className="aging-percent">{bucket.percentage.toFixed(1)}%</span>
@@ -62,9 +63,9 @@ function groupByCustomer(details: DifferenceAgingDetail[]): CustomerDifferenceGr
   return [...groups.values()].map((group) => ({ ...group, invoiceCount: new Set(group.invoices.map((invoice) => invoice.invoiceId || invoice.invoiceNo)).size, invoices: [...group.invoices].sort((a, b) => b.agingDays - a.agingDays || b.differenceAmount - a.differenceAmount) })).sort((a, b) => b.maxAgingDays - a.maxAgingDays || b.totalDifferenceAmount - a.totalDifferenceAmount);
 }
 
-type DrawerProps = { bucket: AgingBucket; onClose: () => void; onOpenReconciliation: (detail: DifferenceAgingDetail) => void; formatAmount: (amount: number) => string };
+type DrawerProps = { detailLabel: string; bucket: AgingBucket; onClose: () => void; onOpenReconciliation: (detail: DifferenceAgingDetail) => void; formatAmount: (amount: number) => string };
 
-export function AgingDetailDrawer({ bucket, onClose, onOpenReconciliation, formatAmount }: DrawerProps) {
+export function AgingDetailDrawer({ bucket, detailLabel, onClose, onOpenReconciliation, formatAmount }: DrawerProps) {
   const [accountSet, setAccountSet] = useState(ALL);
   const [region, setRegion] = useState(ALL);
   const [owner, setOwner] = useState(ALL);
@@ -76,6 +77,7 @@ export function AgingDetailDrawer({ bucket, onClose, onOpenReconciliation, forma
   const options = (key: keyof Pick<DifferenceAgingDetail, "accountSet" | "region" | "owner" | "differenceReason">) => [...new Set(bucket.details.map((item) => item[key]).filter(Boolean))];
   const details = useMemo(() => bucket.details.filter((item) => withinAgingLevel(item.agingDays, bucket.level)).filter((item) => accountSet === ALL || item.accountSet === accountSet).filter((item) => region === ALL || item.region === region).filter((item) => owner === ALL || item.owner === owner).filter((item) => reason === ALL || item.differenceReason === reason).filter((item) => !customer.trim() || item.customer.includes(customer.trim())).sort((a, b) => b.agingDays - a.agingDays || b.differenceAmount - a.differenceAmount), [bucket, accountSet, region, owner, reason, customer]);
   const groups = useMemo(() => groupByCustomer(details), [details]);
+  const scopeSummary = agingScopeSummary(bucket);
   const total = details.reduce((sum, item) => sum + item.differenceAmount, 0);
   const average = details.length ? Math.round(details.reduce((sum, item) => sum + item.agingDays, 0) / details.length) : 0;
   const pageSize = 10;
@@ -86,7 +88,7 @@ export function AgingDetailDrawer({ bucket, onClose, onOpenReconciliation, forma
   const toggle = (key: string) => setExpanded((current) => { const next = new Set(current); next.has(key) ? next.delete(key) : next.add(key); return next; });
   const toggleAllInvoices = (key: string) => setShowAllInvoices((current) => { const next = new Set(current); next.has(key) ? next.delete(key) : next.add(key); return next; });
   if (details.some((item) => !withinAgingLevel(item.agingDays, bucket.level)) && process.env.NODE_ENV !== "production") console.warn("[DifferenceAging] Invalid aging detail", details.filter((item) => !withinAgingLevel(item.agingDays, bucket.level)));
-  if (Math.abs(total - bucket.amount) > 100 && accountSet === ALL && region === ALL && owner === ALL && reason === ALL && !customer.trim() && process.env.NODE_ENV !== "production") console.warn("[DifferenceAging] Amount mismatch", { bucket: bucket.amount, drawer: total });
+  if (Math.abs(total - scopeSummary.ownAmount) > 100 && accountSet === ALL && region === ALL && owner === ALL && reason === ALL && !customer.trim() && process.env.NODE_ENV !== "production") console.warn("[DifferenceAging] Amount mismatch", { bucket: bucket.amount, drawer: total });
   const earliest = bucket.level === "highRisk" && details.length ? [...details].sort((a, b) => a.invoiceDate.localeCompare(b.invoiceDate))[0] : null;
   return <div className="cockpit-modal aging-drawer-overlay" role="presentation" onMouseDown={onClose}>
     <section className="cockpit-detail-dialog aging-detail-dialog" role="dialog" aria-modal="true" aria-label={`${bucket.label}差额总表`} onMouseDown={(event) => event.stopPropagation()}>
@@ -95,6 +97,9 @@ export function AgingDetailDrawer({ bucket, onClose, onOpenReconciliation, forma
         <button className="modal-close" aria-label="关闭差额总表" onClick={onClose}>×</button>
       </header>
       <div className="aging-drawer-body">
+        <div className="aging-summary-strip" aria-label="全区域统计"><div><small>全区域统计金额</small><strong>{formatAmount(scopeSummary.globalAmount)}</strong></div><div><small>全区域统计客户数</small><strong>{scopeSummary.globalCustomerCount}</strong></div></div>
+        <h3>{detailLabel}</h3>
+        <div className="aging-summary-strip" aria-label={detailLabel}><div><small>可查看明细金额</small><strong>{formatAmount(scopeSummary.ownAmount)}</strong></div><div><small>可查看明细客户数</small><strong>{scopeSummary.ownCustomerCount}</strong></div></div>
         <div className="aging-summary-strip"><div><small>客户数</small><strong>{new Set(details.map((item) => `${item.accountSetId}__${item.customerId}`)).size}</strong></div><div><small>发票数</small><strong>{new Set(details.map((item) => item.invoiceId || `${item.accountSetId}__${item.customerId}__${item.invoiceNo}`)).size}</strong></div><div><small>差额总金额</small><strong className="aging-summary-money">{formatAmount(total)}</strong></div><div><small>平均账龄</small><strong>{average}天</strong></div>{earliest && <div className="aging-extra-summary"><small>最早发票</small><strong>{earliest.invoiceDate}</strong></div>}</div>
         <p className={`aging-risk-notice ${bucket.level}`}>{riskNotice[bucket.level]}</p>
         <div className="aging-drawer-filters"><select value={accountSet} onChange={(event) => setAccountSet(event.target.value)} aria-label="账套"><option>{ALL}</option>{options("accountSet").map((value) => <option key={value}>{value}</option>)}</select><select value={region} onChange={(event) => setRegion(event.target.value)} aria-label="区域"><option>{ALL}</option>{options("region").map((value) => <option key={value}>{value}</option>)}</select><select value={owner} onChange={(event) => setOwner(event.target.value)} aria-label="负责人"><option>{ALL}</option>{options("owner").map((value) => <option key={value}>{value}</option>)}</select><input value={customer} onChange={(event) => setCustomer(event.target.value)} placeholder="搜索客户名称" aria-label="搜索客户名称" /><select value={reason} onChange={(event) => setReason(event.target.value)} aria-label="差额说明"><option>{ALL}</option>{options("differenceReason").map((value) => <option key={value}>{value}</option>)}</select><button type="button" className="aging-filter-reset" onClick={reset}>重置</button><button type="button" className="aging-filter-query" onClick={query}>查询</button></div>

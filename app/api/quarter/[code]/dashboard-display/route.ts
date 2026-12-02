@@ -1,3 +1,4 @@
+import { getSpdGlobalSummary } from "../../../../../lib/server/recon/spd-summary";
 import { withPostgresClient } from "../../../../../db/postgres";
 import { buildGlobalDisplay } from "../../../../../lib/dashboard-display";
 import { readCockpitSnapshot } from "../../../../../lib/server/recon/cockpit-read-snapshot.mjs";
@@ -8,7 +9,6 @@ import {
   getFollowupsByQuarter,
   getMaterialStatusByQuarter,
   getQuarter,
-  getSpdDashboardByQuarter,
   getReconciliations,
   isValidQuarterCode,
 } from "../../../../../lib/server/recon/recon";
@@ -35,7 +35,8 @@ export async function GET(request: Request, context: Context) {
         return result.rows.map((row: { name: string }) => String(row.name));
       },
     });
-    const spd = await getSpdDashboardByQuarter(code, all);
+    const globalSpd = await getSpdGlobalSummary(code);
+    const spd = { quarter: code, count: globalSpd.summary.spdConfirmation.total, summary: globalSpd.summary, items: [] };
     const display = buildGlobalDisplay(reconciliations, materials, differences, spd, code);
     return Response.json({ quarter: code, ...display }, { headers });
   } catch (error) { return handleRouteError(error, headers); }

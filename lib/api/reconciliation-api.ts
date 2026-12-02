@@ -136,6 +136,8 @@ export type SpdDashboardRow = {
   reconciliationId: string | null;
 };
 export type SpdDashboardData = {
+  globalSummary?: import("../server/recon/spd-summary").SpdGlobalSummary;
+  detailSummary?: { spdConfirmation: SpdDashboardSummary; spdInventoryConfirmation: SpdDashboardSummary };
   quarter: string;
   count: number;
   summary: {

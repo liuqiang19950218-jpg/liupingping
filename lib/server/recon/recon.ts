@@ -614,7 +614,10 @@ export const computeSpdSummary = spdSummary;
 
 export async function getSpdDashboardByQuarter(code: string, scope: RegionScope = { kind: "ALL" }): Promise<SpdDashboardRead> {
   return withPostgresClient(async (client) => {
-    const filter = regionFilter(scope, "reg.name");
+    const filter = regionFilter(scope, "s.region_raw");
+    // Unlinked source rows can be read by their own raw region. Linked rows
+    // must also belong to that same session region; mismatches fail closed.
+    const linkedRegionCheck = scope.kind === "ALL" ? "TRUE" : "(s.reconciliation_id IS NULL OR reg.name = ANY($2::text[]))";
     const result = await client.query(
       `SELECT s.id::text, s.source_row_number, s.account_set_raw,
               s.region_raw, s.customer_name_raw,
@@ -622,7 +625,7 @@ export async function getSpdDashboardByQuarter(code: string, scope: RegionScope 
               s.reconciliation_id::text
        FROM recon.spd_dashboard_rows s
        JOIN recon.quarters q ON q.id = s.quarter_id LEFT JOIN recon.reconciliations r ON r.id=s.reconciliation_id LEFT JOIN recon.customers c ON c.id=r.customer_id LEFT JOIN recon.regions reg ON reg.id=c.region_id
-       WHERE q.code = $1 AND s.deleted_at IS NULL AND ${filter.sql}
+       WHERE q.code = $1 AND s.deleted_at IS NULL AND ${filter.sql} AND ${linkedRegionCheck}
        ORDER BY s.source_row_number ASC, s.id ASC`,
       [code, ...filter.params],
     );

@@ -1,3 +1,4 @@
+import { getSpdGlobalSummary } from "../../../../../lib/server/recon/spd-summary";
 import {
   getQuarter,
   getSpdDashboardByQuarter,
@@ -36,13 +37,14 @@ export async function GET(request: Request, context: RouteContext) {
     );
   }
   try {
-    // Fixed server-side all-region, GET-only SPD-dashboard policy.
+    // Global aggregates and scoped raw details have separate server read paths.
     const auth=await requireModuleRead(request,"global_spd_dashboard"); const quarter = await getQuarter(code);
     if (!quarter) {
       throw notFound(`季度 ${code} 不存在`);
     }
-    const data = await getSpdDashboardByQuarter(code,readScope(auth,"global_spd_dashboard"));
-    return Response.json(data, { headers: corsHeaders });
+    const data = await getSpdDashboardByQuarter(code,readScope(auth,"quarterly_detail"));
+    const globalSummary = await getSpdGlobalSummary(code);
+    return Response.json({ ...data, detailSummary: data.summary, summary: globalSummary.summary, globalSummary }, { headers: { ...corsHeaders, "cache-control": "no-store" } });
   } catch (error) {
     return handleRouteError(error, corsHeaders);
   }

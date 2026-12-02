@@ -39,6 +39,7 @@ registerHooks({
         if(globalThis.__r42.fail) throw new Error("fixture DB offline");
         if(sql.startsWith("BEGIN") || sql === "COMMIT" || sql === "ROLLBACK") return {rows:[],rowCount:0};
         if(sql.includes("SELECT name FROM recon.regions")) return {rows:globalThis.__r42.fixture.regions.map(name=>({name})),rowCount:14};
+        if(sql.includes("COUNT(*)::int AS total")) return { rows: [], rowCount: 0 };
         if(sql.includes("FROM recon.quarters")) return {rows:[{id:"quarter"}],rowCount:1};
         if(sql.includes("SELECT reg.name AS region")) return {rows:[{region:params[0]}],rowCount:1};
         if(sql.includes("ledger_verification_entries")) {
