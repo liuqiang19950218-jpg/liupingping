@@ -62,8 +62,8 @@ test("route passes one client to all four existing readers and preserves auth an
     assert.match(route, new RegExp(`${reader}: \\(client: PostgresClient\\) => ${name}\\(code, all, client\\)`));
     assert.match(recon, new RegExp(`function ${name}\\(code: string, scope: RegionScope = \\{ kind: "ALL" \\}, snapshotClient\\?: PostgresClient\\)`));
   }
-  assert.match(route, /aggregateCockpit\(\{ reconciliations, differences, followups, materials, regionNames, filters, customerScope \}\)/);
-  assert.match(route, /Response\.json\(\{ quarter: code, \.\.\.summary \}, \{ headers \}\)/);
+  assert.match(route, /aggregateCockpit\(\{ reconciliations, differences, followups, materials, regionNames, filters, customerScope, onEligible:/);
+  assert.match(route, /Response\.json\(\{ quarter: code, \.\.\.summary, aging \}, \{ headers \}\)/);
   assert.match(db, /finally \{\s*await client\.end\(\);\s*\}/);
 });
 

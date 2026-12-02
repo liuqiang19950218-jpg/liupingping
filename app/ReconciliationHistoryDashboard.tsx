@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import * as echarts from "echarts";
 import { formatHistoricalTrendTooltip, historicalTrend, latestHistoricalPeriod, normalizeHistoricalSettlementPeriods, sortHistoricalRegionsBySettlementRate } from "../lib/historical-settlement-dashboard.mjs";
 import { useDashboardData } from "./dashboard-postgres-data";
-import { isSettled, isUnsettled, settlementRate } from "../lib/reconciliation-settlement-status.mjs";
 import "./history-dashboard.css";
 import "./history-dashboard-extra.css";
 import "./reconciliation-dashboard-mobile-v1.css";
@@ -51,7 +50,7 @@ function UnreconciledRiskChart({ data, currentQuarter }: { data: TrendDataItem[]
 }
 
 export function ReconciliationHistoryDashboard() {
-  const { quarter, rows } = useDashboardData();
+  const { quarter, display } = useDashboardData();
   const [periods, setPeriods] = useState<HistoricalPeriod[]>([]);
   const [activeLabel, setActiveLabel] = useState("");
   const [expandedRegionsPeriod, setExpandedRegionsPeriod] = useState<string | null>(null);
@@ -80,19 +79,17 @@ export function ReconciliationHistoryDashboard() {
 
   const historicalLatest = latestHistoricalPeriod(periods);
   const realtimeTrend = useMemo(() => {
-    if (!quarter || !rows.length) return null;
-    const accounted = rows.filter((row) => isSettled(row) || isUnsettled(row));
-    const settled = accounted.filter(isSettled).length;
+    if (!quarter || !display) return null;
     return {
       year: quarter.year,
       quarterNumber: quarter.quarter,
       trend: {
         quarter: quarter.label,
-        unsettledCustomers: accounted.length - settled,
-        reconciliationRate: settlementRate({ settled, unsettled: accounted.length - settled }),
+        unsettledCustomers: display.reconciliation.unsettled,
+        reconciliationRate: display.reconciliation.rate,
       },
     };
-  }, [quarter, rows]);
+  }, [quarter, display]);
   const trend = useMemo(() => {
     const historical = historicalTrend(periods);
     if (!historicalLatest || !realtimeTrend) return historical;

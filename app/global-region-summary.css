@@ -1,8 +1,0 @@
-.global-region-summary{margin:12px 0;border:1px solid #dce7f3;border-radius:8px;background:#fff}
-.global-region-summary h3{margin:0;padding:12px;color:#163c68}
-.global-region-summary-scroll{max-width:100%;overflow-x:auto}
-.global-region-summary table{width:100%;min-width:940px;border-collapse:collapse}
-.global-region-summary th,.global-region-summary td{padding:9px;border-bottom:1px solid #edf2f7;text-align:right;white-space:nowrap}
-.global-region-summary th:first-child,.global-region-summary td:first-child{text-align:left}
-.global-region-summary th{background:#f5f9fd;color:#526b85}
-.global-region-summary button{border:1px solid #b9d2fb;border-radius:4px;background:#fff;color:#1769e0;padding:4px 7px;cursor:pointer}

@@ -1,4 +1,5 @@
 "use client";
+import type { GlobalDisplay } from "../lib/dashboard-display";
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { reconciliationApi, type RegionSummary, type MaterialStatus, type Quarter, type QuarterDifferenceItem, type QuarterFollowupItem, type ReadPurpose, type Reconciliation, type SpdDashboardData } from "../lib/api/reconciliation-api";
@@ -7,6 +8,9 @@ const SELECTED_QUARTER_KEY = "postgres-quarterly-reconciliation-selected-quarter
 
 export type DashboardQuarter = Quarter & { label: string };
 export type DashboardData = {
+  display: GlobalDisplay | null;
+  displayLoading: boolean;
+  displayError: string | null;
   purpose: ReadPurpose;
   quarters: DashboardQuarter[];
   quarter: DashboardQuarter | null;
@@ -59,6 +63,21 @@ export function DashboardDataProvider({ children, purpose = "dashboard" }: { chi
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
+  const [displayState, setDisplayState] = useState<(GlobalDisplay & { quarter: string }) | null>(null);
+  const [displayLoading, setDisplayLoading] = useState(false);
+  const [displayError, setDisplayError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!quarterCode || purpose !== "dashboard") return;
+    const controller = new AbortController();
+    setDisplayLoading(true);
+    setDisplayError(null);
+    reconciliationApi.getDashboardDisplay(quarterCode, controller.signal)
+      .then((value) => { if (!controller.signal.aborted) setDisplayState(value); })
+      .catch((error: unknown) => { if (!controller.signal.aborted) { setDisplayState(null); setDisplayError(error instanceof Error ? error.message : "全区域展示读取失败"); } })
+      .finally(() => { if (!controller.signal.aborted) setDisplayLoading(false); });
+    return () => controller.abort();
+  }, [quarterCode, revision, purpose]);
+
 
   useEffect(() => {
     const controller = new AbortController();
@@ -120,6 +139,9 @@ export function DashboardDataProvider({ children, purpose = "dashboard" }: { chi
       list.push(item); result.set(item.reconciliationId, list); return result;
     }, new Map<string, T[]>());
     return ({
+    display: displayState?.quarter === quarterCode ? displayState : null,
+    displayLoading,
+    displayError,
     purpose,
     quarters,
     quarter: quarters.find((item) => item.code === quarterCode) ?? null,
@@ -140,7 +162,7 @@ export function DashboardDataProvider({ children, purpose = "dashboard" }: { chi
     },
     refresh: () => setRevision((current) => current + 1),
   });
-  }, [purpose, quarters, quarterCode, rows, differenceItems, followups, materialStatus, spdDashboard, globalSummary, loading, error]);
+  }, [displayState, displayLoading, displayError, purpose, quarters, quarterCode, rows, differenceItems, followups, materialStatus, spdDashboard, globalSummary, loading, error]);
 
   return <DashboardDataContext.Provider value={value}>{children}</DashboardDataContext.Provider>;
 }

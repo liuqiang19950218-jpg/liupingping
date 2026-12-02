@@ -1,3 +1,4 @@
+import { cockpitAging } from "../../../../../lib/dashboard-display";
 import { withPostgresClient } from "../../../../../db/postgres";
 import { aggregateCockpit, canUseCockpitFilters } from "../../../../../lib/cockpit-global-aggregate.mjs";
 import { readCockpitSnapshot } from "../../../../../lib/server/recon/cockpit-read-snapshot.mjs";
@@ -56,7 +57,9 @@ export async function GET(request: Request, context: Context) {
         return result.rows.map((row: { name: string }) => String(row.name));
       },
     });
-    const summary = aggregateCockpit({ reconciliations, differences, followups, materials, regionNames, filters, customerScope });
-    return Response.json({ quarter: code, ...summary }, { headers });
+    let eligibleIds = new Set<string>();
+    const summary = aggregateCockpit({ reconciliations, differences, followups, materials, regionNames, filters, customerScope, onEligible: (rows: { id: string }[]) => { eligibleIds = new Set(rows.map((row) => row.id)); } });
+    const aging = cockpitAging(reconciliations.filter((row: { id: string }) => eligibleIds.has(row.id)), differences, code);
+    return Response.json({ quarter: code, ...summary, aging }, { headers });
   } catch (error) { return handleRouteError(error, headers); }
 }

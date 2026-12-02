@@ -18,7 +18,6 @@ import {
   DifferenceAgingDetail,
 } from "./DifferenceAgingAnalysis";
 import "./management-cockpit.css";
-import "./global-region-summary.css";
 import "./management-cockpit-refined.css";
 type Props = {
   activeTab: "cockpit" | "issue";
@@ -214,12 +213,12 @@ export function ManagementCockpit({ activeTab, onTabChange, isAdmin, ownRegions 
       [dashboard.globalSummary],
     ),
     owners = useMemo(
-      () => [...new Set(quarterRows.map((row) => row.owner))],
-      [quarterRows],
+      () => cockpitSummary?.options.owners ?? [],
+      [cockpitSummary],
     ),
     accountSets = useMemo(
-      () => [...new Set(quarterRows.map((row) => row.accountSet))],
-      [quarterRows],
+      () => cockpitSummary?.options.accountSets ?? [],
+      [cockpitSummary],
     );
   const rows = useMemo(
     () =>
@@ -269,8 +268,8 @@ export function ManagementCockpit({ activeTab, onTabChange, isAdmin, ownRegions 
   const m = cockpitSummary?.metrics;
   const currentDetailRows = categoryRows.length ? categoryRows : rows;
   const agingBuckets = useMemo(
-    () => buildDifferenceAgingBuckets(currentDetailRows, f.quarter),
-    [currentDetailRows, f.quarter],
+    () => (cockpitSummary?.aging ?? []).map((bucket) => ({ ...bucket, details: buildDifferenceAgingBuckets(currentDetailRows, f.quarter).find((item) => item.level === bucket.level)?.details ?? [] })),
+    [cockpitSummary, currentDetailRows, f.quarter],
   );
   const lostDetails = currentDetailRows.filter((row) => (row.lost ?? 0) !== 0);
   const regionRows = (cockpitSummary?.regions ?? []).map((item) => ({
@@ -331,11 +330,11 @@ export function ManagementCockpit({ activeTab, onTabChange, isAdmin, ownRegions 
         return;
       }
       setF((current) => {
-        if (!isAdmin && key === "region" && !ownRegions.includes(value)) {
-          return { ...current, region: value, accountSet: "全部", owner: "全部", customer: "", cleared: "全部", follow: "全部" };
+        if (!isAdmin && key === "customer" && value) {
+          return { ...current, region: ownRegions[0] ?? "全部", customer: value };
         }
-        if (!isAdmin && ["accountSet", "owner", "customer", "cleared", "follow"].includes(key)) {
-          return { ...current, region: ownRegions[0] ?? "全部", [key]: value };
+        if (!isAdmin && key === "region" && !ownRegions.includes(value)) {
+          return { ...current, region: value, customer: "" };
         }
         return { ...current, [key]: value };
       });
@@ -363,8 +362,9 @@ export function ManagementCockpit({ activeTab, onTabChange, isAdmin, ownRegions 
       setDataVersion((current) => current + 1);
     },
     open = (title: string, list: CockpitRow[]) =>
-      setModal({ title, rows: list });
+      setModal({ title, rows: list.filter((row) => isAdmin || ownRegions.includes(row.region)) });
   const openAgingReconciliation = (detail: DifferenceAgingDetail) => {
+    if (!isAdmin && !ownRegions.includes(detail.region)) return;
     localStorage.setItem("reconciliation-detail-target", JSON.stringify(detail));
     dashboard.selectQuarter(detail.quarter);
     window.dispatchEvent(new CustomEvent("reconciliation-open-current-detail", { detail }));
@@ -512,17 +512,6 @@ export function ManagementCockpit({ activeTab, onTabChange, isAdmin, ownRegions 
           <button className="primary" onClick={refreshData}>
             刷新数据
           </button>
-        </div>
-      </section>
-      <section className="global-region-summary" aria-label="全区域对账汇总">
-        <h3>全区域对账汇总（PostgreSQL）</h3>
-        <div className="global-region-summary-scroll">
-          <table><thead><tr><th>区域</th><th>客户数</th><th>对清率</th><th>有效回函率</th><th>资料收集率</th><th>公司应收</th><th>未对账客户 / 金额</th><th>超期客户 / 金额</th><th>明细</th></tr></thead>
-            <tbody>{regionRows.map((item) => {
-              const canDrill = isAdmin || ownRegions.includes(item.region);
-              const rate = (count: number) => item.customerCount ? `${(count / item.customerCount * 100).toFixed(1)}%` : "0.0%";
-              return <tr key={item.region}><td>{item.region}</td><td>{item.customerCount}</td><td>{item.rate.toFixed(1)}%</td><td>{rate(item.effectiveReplyCount)}</td><td>{rate(item.materialCollectedCount)}</td><td>{item.companyReceivable}</td><td>{item.unreconciledCount} / {item.unreconciledAmount}</td><td>{item.overdueCustomerCount} / {item.overdueAmount}</td><td>{canDrill ? <button type="button" onClick={() => change("region", item.region)}>穿透</button> : "仅汇总"}</td></tr>;
-            })}</tbody></table>
         </div>
       </section>
       <div className="cockpit-conclusion">

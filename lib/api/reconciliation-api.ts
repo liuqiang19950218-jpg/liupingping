@@ -1,3 +1,4 @@
+import type { GlobalDisplay } from "../dashboard-display";
 /** Browser client for the same-origin reconciliation runtime API. */
 export type Reconciliation = {
   id: string; sourceRowKey: string | null; quarterCode: string;
@@ -221,9 +222,10 @@ export type RegionSummary = { region: string; customerCount: number; settledCoun
 export type CockpitFilters = { region: string; accountSet: string; owner: string; customer: string; cleared: string; follow: string };
 export type CockpitMetrics = { total: number; clear: number; unclear: number; rate: number; reconciliationTotal: number; settledReceivable: number; amountRate: number; pendingConfirmation: number; unsettledDifferenceAmount: number; unresolved: number; adjustmentAmount: number; badDebtAmount: number; lostInvoiceAmount: number; unaccounted: number; allCustomerCount: number };
 export type CockpitRegion = Omit<CockpitMetrics, "unaccounted" | "allCustomerCount"> & { region: string; customerCount: number; allCustomerCount: number; settledCount: number; unsettledCount: number; unreconciledCount: number; companyReceivable: number; unreconciledAmount: number; effectiveReplyCount: number; materialCollectedCount: number; overdueCustomerCount: number; overdueAmount: number };
-export type CockpitSummary = { quarter: string; metrics: CockpitMetrics; regions: CockpitRegion[]; categories: { name: string; color: string; value: number }[] };
+export type CockpitSummary = { options: { accountSets: string[]; owners: string[] }; aging: Omit<import("../difference-aging-data").AgingBucket, "details">[]; quarter: string; metrics: CockpitMetrics; regions: CockpitRegion[]; categories: { name: string; color: string; value: number }[] };
 const purposePath = (quarter: string, purpose: ReadPurpose, resource: string) => purpose === "dashboard" ? `/api/quarter/${encodeURIComponent(quarter)}/${resource}` : `/api/quarter/${encodeURIComponent(quarter)}/operational/${resource}`;
 export const reconciliationApi = {
+  getDashboardDisplay: (quarter: string, signal?: AbortSignal) => request<GlobalDisplay & { quarter: string }>(`/api/quarter/${encodeURIComponent(quarter)}/dashboard-display`, {}, signal),
   getDashboardSummary: (quarter: string, signal?: AbortSignal) => request<{ quarter: string; regions: RegionSummary[] }>(`/api/quarter/${encodeURIComponent(quarter)}/dashboard-summary`, {}, signal),
   getCockpitSummary: (quarter: string, filters: CockpitFilters, signal?: AbortSignal) => request<CockpitSummary>(`/api/quarter/${encodeURIComponent(quarter)}/cockpit-summary?${new URLSearchParams(filters)}`, {}, signal),
   listQuarters: (signal?: AbortSignal, purpose: ReadPurpose = "dashboard") => request<{ quarters: Quarter[] }>(`/api/quarters?purpose=${purpose}`, {}, signal),

@@ -1,4 +1,4 @@
-import { requireAdmin } from "../../../../../../lib/server/auth/guard";
+import { requireAuth } from "../../../../../../lib/server/auth/guard";
 import { handleRouteError as authRouteError } from "../../../../../../lib/server/recon/errors";
 import { verifyLedgerInvoice } from "../../../../../../lib/server/ledger/ledger";
 import { withPostgresClient } from "../../../../../../db/postgres";
@@ -20,7 +20,7 @@ type RouteContext = { params: Promise<{ code: string }> };
 // quarter's CURRENT_YEAR_QUARTER dataset. Never returns the full dataset — only
 // the match decision + dataset provenance.
 export async function POST(request: Request, context: RouteContext) {
-  try { await requireAdmin(request); } catch (error) { return authRouteError(error, {}); }
+  try { await requireAuth(request); } catch (error) { return authRouteError(error, {}); }
   const { code } = await context.params;
   try {
     const body = await readJsonBody(request);

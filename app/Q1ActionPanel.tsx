@@ -1,8 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useDashboardData } from "./dashboard-postgres-data";
-import { isUnsettled } from "../lib/reconciliation-settlement-status.mjs";
 import "./q1-action-panel.css";
 
 type ActionItem = {
@@ -20,31 +19,6 @@ const regionClass: Record<string, string> = {
   无锡: "wuxi",
   泰州: "taizhou",
 };
-
-function splitResolutionSolution(value: string) {
-  const solution = value.trim();
-  if (!solution) return { cause: "—", action: "待填写" };
-  const causeMatch = solution.match(
-    /(?:核心)?原因\s*[：:]\s*([\s\S]*?)(?=(?:措施|解决措施|处理措施|下一步动作)\s*[：:]|$)/,
-  );
-  const actionMatch = solution.match(
-    /(?:措施|解决措施|处理措施|下一步动作)\s*[：:]\s*([\s\S]*)$/,
-  );
-  if (causeMatch || actionMatch)
-    return {
-      cause: causeMatch?.[1].trim() || "—",
-      action: actionMatch?.[1].trim() || "待填写",
-    };
-  const parts = solution
-    .split(/[；;。]/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-  return {
-    cause: parts[0] || "—",
-    action: parts.slice(1).join("；") || "待填写",
-  };
-}
-
 
 function exportList(items: ActionItem[]) {
   const content = [
@@ -72,16 +46,12 @@ function exportList(items: ActionItem[]) {
 }
 
 export function Q1ActionPanel() {
-  const { quarter, rows, loading, error } = useDashboardData();
+  const { quarter, display, displayLoading: loading, displayError: error } = useDashboardData();
   const [expandedCustomer, setExpandedCustomer] = useState<string | null>(null);
-  const items = useMemo<ActionItem[]>(() => rows
-    .filter(isUnsettled)
-    .map((row) => {
-      const split = splitResolutionSolution(row.solution ?? "");
-      return { id: row.id, region: row.region || "未填写", customer: row.customer || "—", companyReceivable: row.companyReceivable || "—", cause: split.cause, action: split.action };
-    }), [rows]);
+  const items: ActionItem[] = display?.actions ?? [];
   if (loading) return <section className="q1-actions" aria-busy="true">正在读取 PostgreSQL 季度数据…</section>;
   if (error) return <section className="q1-actions dashboard-data-error" role="alert">重点行动清单读取失败：{error}</section>;
+  if (!display) return <section className="q1-actions" aria-busy="true">正在读取 PostgreSQL 季度数据…</section>;
   return (
     <section className="q1-actions">
       <div className="action-heading">

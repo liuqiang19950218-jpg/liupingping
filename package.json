@@ -10,7 +10,7 @@
     "build": "node scripts/run-vinext.mjs build",
     "start": "node scripts/run-vinext.mjs start",
     "attachment-service": "node services/attachment-service/server.mjs",
-    "test": "npm run build && node --test tests/rendered-html.test.mjs tests/spd-dashboard.test.mjs tests/cockpit-global-aggregate.test.mjs tests/global-filter-kpi-linkage.test.mjs tests/region-kpi-linkage.test.mjs tests/account-auth-core.test.mjs tests/import-history-postgres.test.mjs tests/import-history-least-privilege.test.mjs tests/cockpit-read-snapshot.test.mjs",
+    "test": "npm run build && node --test tests/rendered-html.test.mjs tests/spd-dashboard.test.mjs tests/cockpit-global-aggregate.test.mjs tests/global-filter-kpi-linkage.test.mjs tests/region-kpi-linkage.test.mjs tests/account-auth-core.test.mjs tests/import-history-postgres.test.mjs tests/import-history-least-privilege.test.mjs tests/cockpit-read-snapshot.test.mjs tests/r42-display-invoice.test.mjs",
     "test:mobile-browser": "npm run build && node --test tests/mobile-global-filter-linkage.test.mjs",
     "lint": "eslint app scripts tests eslint.config.mjs",
     "db:generate": "drizzle-kit generate"
