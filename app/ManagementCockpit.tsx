@@ -1,8 +1,10 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { detailScopeLabel } from "../lib/detail-scope-summary";
 import { type CockpitRow } from "./cockpit-data";
+import { reconciliationApi, type CockpitSummary } from "../lib/api/reconciliation-api";
 import { moneyToCents, useDashboardData } from "./dashboard-postgres-data";
-import { isSettled, isUnreconciled, isUnsettled, settlementRate } from "../lib/reconciliation-settlement-status.mjs";
+import { isSettled, isUnsettled } from "../lib/reconciliation-settlement-status.mjs";
 import { isCurrentOpenProblem } from "../lib/current-open-problems.mjs";
 import {
   formatDifferenceCategoryLabel,
@@ -21,6 +23,8 @@ import "./management-cockpit-refined.css";
 type Props = {
   activeTab: "cockpit" | "issue";
   onTabChange: (tab: "cockpit" | "issue") => void;
+  isAdmin: boolean;
+  ownRegions: string[];
 };
 type Filters = {
   quarter: string;
@@ -123,7 +127,7 @@ const getRisks = (r: CockpitRow) =>
     !r.solution && "未填写解决方案",
     r.duplicateInvoice && "存在重复发票",
   ].filter(Boolean) as string[];
-export function ManagementCockpit({ activeTab, onTabChange }: Props) {
+export function ManagementCockpit({ activeTab, onTabChange, isAdmin, ownRegions }: Props) {
   const dashboard = useDashboardData();
   const dashboardRows = useMemo<CockpitRow[]>(() => dashboard.rows.map((row) => {
     const differences = dashboard.differencesByReconciliation.get(row.id) ?? [];
@@ -152,6 +156,10 @@ export function ManagementCockpit({ activeTab, onTabChange }: Props) {
     [agingBucket, setAgingBucket] = useState<AgingBucket | null>(null);
   const [availableQuarters, setAvailableQuarters] = useState<string[]>([]);
   const [dataVersion, setDataVersion] = useState(0);
+  const [summaryState, setSummaryState] = useState<{ key: string; data: CockpitSummary } | null>(null);
+  const [summaryError, setSummaryError] = useState("");
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const filterKey = JSON.stringify([f.quarter, f.region, f.accountSet, f.owner, f.customer, f.cleared, f.follow, dataVersion]);
   useEffect(() => { if (dashboard.quarter) setF((value) => ({ ...value, quarter: dashboard.quarter!.code })); }, [dashboard.quarter]);
   useEffect(() => {
     const syncQuarter = () => {
@@ -165,6 +173,31 @@ export function ManagementCockpit({ activeTab, onTabChange }: Props) {
     window.addEventListener("reconciliation-dashboard-updated", syncQuarter);
     return () => { window.removeEventListener("reconciliation-quarter-selected", syncQuarter); window.removeEventListener("reconciliation-quarter-updated", syncQuarter); window.removeEventListener("reconciliation-dashboard-updated", syncQuarter); };
   }, [dashboard.quarters, dashboard.quarter]);
+  useEffect(() => {
+    if (!/^\d{4}-Q[1-4]$/.test(f.quarter)) return;
+    const controller = new AbortController();
+    let watchdog: number | null = null;
+    setSummaryLoading(true);
+    setSummaryError("");
+    const timer = window.setTimeout(() => {
+      watchdog = window.setTimeout(() => {
+        if (!controller.signal.aborted) {
+          controller.abort();
+          setSummaryError("驾驶舱汇总请求超时，请重试");
+          setSummaryLoading(false);
+        }
+      }, 15000);
+      reconciliationApi.getCockpitSummary(f.quarter, {
+        region: f.region, accountSet: f.accountSet, owner: f.owner,
+        customer: f.customer, cleared: f.cleared, follow: f.follow,
+      }, controller.signal)
+        .then((data) => { if (!controller.signal.aborted) setSummaryState({ key: filterKey, data }); })
+        .catch((error: unknown) => { if (!controller.signal.aborted) setSummaryError(error instanceof Error ? error.message : "驾驶舱汇总读取失败"); })
+        .finally(() => { if (watchdog !== null) window.clearTimeout(watchdog); if (!controller.signal.aborted) setSummaryLoading(false); });
+    }, f.customer ? 300 : 0);
+    return () => { window.clearTimeout(timer); if (watchdog !== null) window.clearTimeout(watchdog); controller.abort(); };
+  }, [filterKey]);
+  const cockpitSummary = summaryState?.key === filterKey ? summaryState.data : null;
   // The cockpit only reports customers that have been reconciled.  A blank
   // customer-book amount is "未对账"; even a customer-book amount of 0 is valid.
   const sourceQuarterRows = useMemo(
@@ -177,16 +210,16 @@ export function ManagementCockpit({ activeTab, onTabChange }: Props) {
     [sourceQuarterRows],
   );
   const regions = useMemo(
-      () => [...new Set(quarterRows.map((row) => row.region))],
-      [quarterRows],
+      () => isAdmin ? [...new Set(sourceQuarterRows.map((row) => row.region))] : ownRegions,
+      [isAdmin, ownRegions, sourceQuarterRows],
     ),
     owners = useMemo(
-      () => [...new Set(quarterRows.map((row) => row.owner))],
-      [quarterRows],
+      () => cockpitSummary?.options.owners ?? [],
+      [cockpitSummary],
     ),
     accountSets = useMemo(
-      () => [...new Set(quarterRows.map((row) => row.accountSet))],
-      [quarterRows],
+      () => cockpitSummary?.options.accountSets ?? [],
+      [cockpitSummary],
     );
   const rows = useMemo(
     () =>
@@ -201,19 +234,6 @@ export function ManagementCockpit({ activeTab, onTabChange }: Props) {
           (f.follow === "全部" || r.followStatus === f.follow),
       ),
     [f, quarterRows],
-  );
-  const unaccountedRows = useMemo(
-    () =>
-      sourceQuarterRows.filter(
-        (row) =>
-          isUnreconciled(row) &&
-          (f.region === "全部" || row.region === f.region) &&
-          (f.accountSet === "全部" || row.accountSet === f.accountSet) &&
-          (f.owner === "全部" || row.owner === f.owner) &&
-          (!f.customer || row.customer.includes(f.customer)) &&
-          (f.follow === "全部" || row.followStatus === f.follow),
-      ),
-    [f, sourceQuarterRows],
   );
   // Difference categories must always use the latest current-year detail
   // fields, including columns added after an older dashboard snapshot.
@@ -232,9 +252,6 @@ export function ManagementCockpit({ activeTab, onTabChange }: Props) {
       ),
     [f, dashboardRows],
   );
-  // 应对账总额与其余 KPI 共用完整的有效筛选结果，避免账套、负责人、客户、
-  // 对清状态或跟进状态变化后仍展示跨范围金额。
-  const reconciliationTotalRows = rows;
   const pendingFollowUpRows = useMemo(
     () =>
       dashboardRows.filter(isPendingFollowUp).filter(
@@ -249,74 +266,27 @@ export function ManagementCockpit({ activeTab, onTabChange }: Props) {
       ),
     [f, dashboardRows],
   );
-  const m = useMemo(() => {
-    const currentDetailRows = categoryRows.length ? categoryRows : rows;
-    let clear = rows.filter((x) => x.cleared).length,
-      unclear = rows.length - clear;
-    return {
-      total: rows.length,
-      // 应对账总额统一以客户账面金额为准，不再使用公司应收金额。
-      reconciliationTotal: reconciliationTotalRows.reduce(
-        (sum, row) => sum + row.companyReceivable,
-        0,
-      ),
-      amountRate: rows.reduce((sum, row) => sum + (row.cleared ? row.companyReceivable : 0), 0) / Math.max(rows.reduce((sum, row) => sum + row.companyReceivable, 0), 1) * 100,
-      // 未对清金额按未对清客户的公司应收总额统计，不采用对账差额。
-      pendingConfirmation: rows.filter(isUnsettled).reduce((sum, row) => sum + Math.abs(row.companyReceivable), 0),
-      unaccounted: unaccountedRows.length,
-      clear,
-      unclear,
-      rate: settlementRate({ settled: clear, unsettled: unclear }),
-      unresolved: pendingFollowUpRows.reduce((sum, row) => sum + Math.abs(row.difference), 0),
-      invoice: rows.filter(hasInvoiceException).length,
-      overdue: rows.filter(overdue).length,
-      overdueAmount: rows.filter(overdue).reduce((sum, row) => sum + Math.abs(row.difference), 0),
-      adjustmentAmount: currentDetailRows.reduce((sum, row) => sum + Math.abs(row.adjustment), 0),
-      badDebtAmount: currentDetailRows.reduce((sum, row) => sum + Math.abs(row.badDebt), 0),
-      resolved: rows.filter((x) => x.followStatus === "已解决").length,
-    };
-  }, [rows, unaccountedRows, categoryRows, reconciliationTotalRows, pendingFollowUpRows]);
+  const m = cockpitSummary?.metrics;
   const currentDetailRows = categoryRows.length ? categoryRows : rows;
   const agingBuckets = useMemo(
-    () => buildDifferenceAgingBuckets(currentDetailRows, f.quarter),
-    [currentDetailRows, f.quarter],
+    () => (cockpitSummary?.aging ?? []).map((bucket) => ({ ...bucket, details: buildDifferenceAgingBuckets(currentDetailRows, f.quarter).find((item) => item.level === bucket.level)?.details ?? [] })),
+    [cockpitSummary, currentDetailRows, f.quarter],
   );
   const lostDetails = currentDetailRows.filter((row) => (row.lost ?? 0) !== 0);
-  const regionRows = regions
-    .map((region) => {
-      const x = rows.filter((r) => r.region === region),
-        clear = x.filter((r) => r.cleared).length;
-      return {
-        region,
-        x,
-        clear,
-        unclear: x.filter(isUnsettled).length,
-        rate: x.length ? (clear / x.length) * 100 : 0,
-        amountRate:
-          (x.reduce((sum, row) => sum + (row.cleared ? row.companyReceivable : 0), 0) /
-            Math.max(x.reduce((sum, row) => sum + row.companyReceivable, 0), 1)) *
-          100,
-        // 区域表现的金额口径：未对清客户的公司应收，不使用待解决清单差额。
-        unreconciledAmount: x
-          .filter(isUnsettled)
-          .reduce((sum, row) => sum + Math.abs(row.companyReceivable), 0),
-        risk: x.reduce((s, r) => s + getRisks(r).length, 0),
-      };
-    })
-    .filter((x) => x.x.length)
-    .sort((a, b) => b.unreconciledAmount - a.unreconciledAmount || b.risk - a.risk);
-  const cats = [
-    { name: "在途金额", color: "#2c78f6", value: categoryRows.reduce((sum, row) => sum + row.transit, 0), matches: (row: CockpitRow) => row.transit > 0 },
-    { name: "退票金额", color: "#18b79b", value: categoryRows.reduce((sum, row) => sum + row.returned, 0), matches: (row: CockpitRow) => row.returned > 0 },
-    { name: "丢票金额", color: "#f7af2d", value: categoryRows.reduce((sum, row) => sum + (row.lost ?? 0), 0), matches: (row: CockpitRow) => (row.lost ?? 0) > 0 },
-    { name: "仪器设备", color: "#8d70e8", value: categoryRows.reduce((sum, row) => sum + (row.instrument ?? 0), 0), matches: (row: CockpitRow) => (row.instrument ?? 0) > 0 },
-    {
-      name: "其他",
-      color: "#5aaeea",
-      value: categoryRows.reduce((sum, row) => sum + row.otherInvoice + row.otherNoInvoice, 0),
-      matches: (row: CockpitRow) => row.otherInvoice + row.otherNoInvoice > 0,
-    },
-  ].filter((item) => item.value);
+  const regionRows = (cockpitSummary?.regions ?? []).map((item) => ({
+    ...item,
+    x: rows.filter((row) => row.region === item.region),
+    unclear: item.unsettledCount,
+    unreconciledAmount: item.pendingConfirmation,
+  }));
+  const categoryMatches: Record<string, (row: CockpitRow) => boolean> = {
+    "在途金额": (row) => row.transit > 0,
+    "退票金额": (row) => row.returned > 0,
+    "丢票金额": (row) => (row.lost ?? 0) > 0,
+    "仪器设备": (row) => (row.instrument ?? 0) > 0,
+    "其他": (row) => row.otherInvoice + row.otherNoInvoice > 0,
+  };
+  const cats = (cockpitSummary?.categories ?? []).map((item) => ({ ...item, matches: categoryMatches[item.name] }));
   const categorizedDifference = cats.reduce((sum, item) => sum + item.value, 0);
   const historicalInvoiceRiskRows = categoryRows
     .filter((row) => historicalInvoiceAmount(row) > 0)
@@ -360,7 +330,15 @@ export function ManagementCockpit({ activeTab, onTabChange }: Props) {
         }));
         return;
       }
-      setF((current) => ({ ...current, [key]: value }));
+      setF((current) => {
+        if (!isAdmin && key === "customer" && value) {
+          return { ...current, region: ownRegions[0] ?? "全部", customer: value };
+        }
+        if (!isAdmin && key === "region" && !ownRegions.includes(value)) {
+          return { ...current, region: value, customer: "" };
+        }
+        return { ...current, [key]: value };
+      });
     },
     resetFilters = () => {
       setModal(null);
@@ -385,8 +363,9 @@ export function ManagementCockpit({ activeTab, onTabChange }: Props) {
       setDataVersion((current) => current + 1);
     },
     open = (title: string, list: CockpitRow[]) =>
-      setModal({ title, rows: list });
+      setModal({ title, rows: list.filter((row) => isAdmin || ownRegions.includes(row.region)) });
   const openAgingReconciliation = (detail: DifferenceAgingDetail) => {
+    if (!isAdmin && !ownRegions.includes(detail.region)) return;
     localStorage.setItem("reconciliation-detail-target", JSON.stringify(detail));
     dashboard.selectQuarter(detail.quarter);
     window.dispatchEvent(new CustomEvent("reconciliation-open-current-detail", { detail }));
@@ -415,6 +394,8 @@ export function ManagementCockpit({ activeTab, onTabChange }: Props) {
     a.click();
     URL.revokeObjectURL(a.href);
   };
+  if (summaryError) return <div className="cockpit" role="alert">授权区域统计读取失败：{summaryError} <button type="button" onClick={() => setDataVersion((value) => value + 1)}>重试</button></div>;
+  if (!m || summaryLoading) return <div className="cockpit" role="status">正在读取授权区域统计…</div>;
   const metrics = [
     { name: "应对账总额", value: money(m.reconciliationTotal), list: rows, tone: "blue", icon: "¥", note: "客户账面金额总额" },
     { name: CUSTOMER_RATE_DETAIL_TITLE, value: `${m.rate.toFixed(1)}%`, list: rows, tone: "blue", icon: "◎", note: "已对清客户占比" },
@@ -423,7 +404,7 @@ export function ManagementCockpit({ activeTab, onTabChange }: Props) {
     { name: "未解决差额", value: money(m.unresolved), list: pendingFollowUpRows, detailTitle: PENDING_LIST_DETAIL_TITLE, tone: "red", icon: "△", note: "来自待解决清单" },
     { name: "调账金额", value: money(m.adjustmentAmount), list: currentDetailRows.filter((row) => row.adjustment !== 0), tone: "orange", icon: "⇄", note: "来自本年度对账明细" },
     { name: "死账金额", value: money(m.badDebtAmount), list: currentDetailRows.filter((row) => row.badDebt !== 0), tone: "purple", icon: "▣", note: "来自本年度对账明细" },
-    { name: LOST_DETAIL_TITLE, value: money(lostDetails.reduce((sum, row) => sum + Math.abs(row.lost ?? 0), 0)), list: lostDetails, tone: "orange", icon: "▣", note: "来自对账看板票据情况" },
+    { name: LOST_DETAIL_TITLE, value: money(m.lostInvoiceAmount), list: lostDetails, tone: "orange", icon: "▣", note: "来自对账看板票据情况" },
   ];
   return (
     <div className="cockpit">
@@ -498,7 +479,7 @@ export function ManagementCockpit({ activeTab, onTabChange }: Props) {
           <input
             value={f.customer}
             onChange={(e) => change("customer", e.target.value)}
-            placeholder="请输入客户名称"
+            placeholder={isAdmin ? "请输入客户名称" : "仅搜索本区域客户"}
           />
         </label>
         <label>
@@ -602,9 +583,9 @@ export function ManagementCockpit({ activeTab, onTabChange }: Props) {
               </thead>
               <tbody>
                 {regionRows.map((x) => (
-                  <tr key={x.region} onClick={() => change("region", x.region)}>
+                  <tr key={x.region} onClick={isAdmin || ownRegions.includes(x.region) ? () => change("region", x.region) : undefined}>
                     <td>{x.region}</td>
-                    <td>{x.x.length}</td>
+                    <td>{x.customerCount}</td>
                     <td>
                       <span
                         className={`rate blue ${x.amountRate < 80 ? "orange" : ""}`}
@@ -630,7 +611,7 @@ export function ManagementCockpit({ activeTab, onTabChange }: Props) {
                   <td>{m.total}</td>
                   <td>{m.amountRate.toFixed(1)}%</td>
                   <td>{m.rate.toFixed(1)}%</td>
-                  <td>{money(rows.filter(isUnsettled).reduce((sum, row) => sum + Math.abs(row.companyReceivable), 0))}</td>
+                  <td>{money(m.pendingConfirmation)}</td>
                   <td>{m.unclear}</td>
                 </tr>
               </tbody>
@@ -681,7 +662,7 @@ export function ManagementCockpit({ activeTab, onTabChange }: Props) {
           </span>
         </section>
       )}
-      {agingBucket && <AgingDetailDrawer bucket={agingBucket} onClose={() => setAgingBucket(null)} onOpenReconciliation={openAgingReconciliation} formatAmount={money} />}
+      {agingBucket && <AgingDetailDrawer detailLabel={detailScopeLabel(isAdmin, ownRegions, "客户")} bucket={agingBucket} onClose={() => setAgingBucket(null)} onOpenReconciliation={openAgingReconciliation} formatAmount={money} />}
       {modal && (
         <div
           className="cockpit-modal"
@@ -758,7 +739,7 @@ export function ManagementCockpit({ activeTab, onTabChange }: Props) {
                       const rate = modal.title === AMOUNT_RATE_DETAIL_TITLE ? row.amountRate : row.rate;
                       return <tr key={row.region}>
                         <td>{row.region}</td>
-                        <td className="detail-money">{row.x.length}</td>
+                        <td className="detail-money">{row.customerCount}</td>
                         <td className="detail-money primary-money">{rate.toFixed(1)}%</td>
                         <td className={`detail-money ${row.unreconciledAmount ? "difference-money" : "muted-money"}`}>{detailMoney(row.unreconciledAmount)}</td>
                       </tr>;

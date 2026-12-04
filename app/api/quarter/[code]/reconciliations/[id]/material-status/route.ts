@@ -1,3 +1,7 @@
+import { requireReconciliationRead } from "../../../../../../../lib/server/auth/read-policy";
+import { readScope } from "../../../../../../../lib/server/auth/context";
+import { requireModuleRead } from "../../../../../../../lib/server/auth/guard";
+import { requireWriteAccess } from "../../../../../../../lib/server/auth/guard";
 import {
   getMaterialStatusByReconciliation,
   isValidQuarterCode,
@@ -16,19 +20,18 @@ const corsHeaders = {
 
 type RouteContext = { params: Promise<{ code: string; id: string }> };
 
-export async function GET(_request: Request, context: RouteContext) {
+export async function GET(request: Request, context: RouteContext) {
   const { code, id } = await context.params;
   if (!isValidQuarterCode(code) || !isValidUuid(id)) {
     return Response.json({ error: "无效的季度或对账记录标识" }, { status: 400, headers: corsHeaders });
   }
   try {
-    const items = await getMaterialStatusByReconciliation(id);
+    const auth = await requireModuleRead(request, "quarterly_detail");
+    await requireReconciliationRead(auth, code, id);
+    const items = await getMaterialStatusByReconciliation(id, readScope(auth, "quarterly_detail"));
     return Response.json({ quarter: code, reconciliationId: id, material: items }, { headers: corsHeaders });
   } catch (error) {
-    return Response.json(
-      { error: "服务器内部错误", code: "INTERNAL" },
-      { status: 500, headers: corsHeaders },
-    );
+    return handleRouteError(error, corsHeaders);
   }
 }
 
@@ -42,7 +45,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
   try {
     const body = await readJsonBody(request);
-    const material = await upsertReconciliationMaterial(code, id, body);
+    const material = await upsertReconciliationMaterial(await requireWriteAccess(request), code, id, body);
     return Response.json({ quarter: code, reconciliationId: id, material }, { status: 201, headers: corsHeaders });
   } catch (error) {
     return handleRouteError(error, corsHeaders);

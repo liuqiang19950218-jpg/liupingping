@@ -1,3 +1,7 @@
+import { requireReconciliationRead } from "../../../../../../../lib/server/auth/read-policy";
+import { readScope } from "../../../../../../../lib/server/auth/context";
+import { requireModuleRead } from "../../../../../../../lib/server/auth/guard";
+import { requireWriteAccess } from "../../../../../../../lib/server/auth/guard";
 import {
   getFollowups,
   isValidQuarterCode,
@@ -20,19 +24,18 @@ const corsHeaders = {
 
 type RouteContext = { params: Promise<{ code: string; id: string }> };
 
-export async function GET(_request: Request, context: RouteContext) {
+export async function GET(request: Request, context: RouteContext) {
   const { code, id } = await context.params;
   if (!isValidQuarterCode(code) || !isValidUuid(id)) {
     return Response.json({ error: "无效的季度或对账记录标识" }, { status: 400, headers: corsHeaders });
   }
   try {
-    const items = await getFollowups(id);
+    const auth = await requireModuleRead(request, "quarterly_detail");
+    await requireReconciliationRead(auth, code, id);
+    const items = await getFollowups(id, readScope(auth, "quarterly_detail"));
     return Response.json({ quarter: code, reconciliationId: id, followups: items }, { headers: corsHeaders });
   } catch (error) {
-    return Response.json(
-      { error: "服务器内部错误", code: "INTERNAL" },
-      { status: 500, headers: corsHeaders },
-    );
+    return handleRouteError(error, corsHeaders);
   }
 }
 
@@ -46,7 +49,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
   try {
     const body = await readJsonBody(request);
-    const followup = await createFollowup(code, id, body);
+    const followup = await createFollowup(await requireWriteAccess(request), code, id, body);
     return Response.json({ quarter: code, reconciliationId: id, followup }, { status: 201, headers: corsHeaders });
   } catch (error) {
     return handleRouteError(error, corsHeaders);
@@ -63,14 +66,14 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
   try {
     const body = await readJsonBody(request);
-    const followup = await updateFollowup(code, id, body);
+    const followup = await updateFollowup(await requireWriteAccess(request), code, id, body);
     return Response.json({ quarter: code, reconciliationId: id, followup }, { headers: corsHeaders });
   } catch (error) {
     return handleRouteError(error, corsHeaders);
   }
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
+export async function DELETE(request: Request, context: RouteContext) {
   const { code, id } = await context.params;
   if (!isValidQuarterCode(code) || !isValidUuid(id)) {
     return Response.json(
@@ -79,7 +82,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
     );
   }
   try {
-    const result = await deleteFollowup(code, id);
+    const result = await deleteFollowup(await requireWriteAccess(request), code, id);
     return Response.json(result, { headers: corsHeaders });
   } catch (error) {
     return handleRouteError(error, corsHeaders);

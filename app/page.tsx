@@ -11,6 +11,8 @@ import { ManagementCockpit } from "./ManagementCockpit";
 import { ProblemDashboard } from "./ProblemDashboard";
 import { CurrentYearLinkedSummary } from "./CurrentYearLinkedSummary";
 import { DashboardDataProvider, useDashboardData } from "./dashboard-postgres-data";
+import { AccountLogin, ChangePassword } from "./AccountLogin";
+import { AccountManagement } from "./AccountManagement";
 import "./app-shell.css";
 import "./shell-overrides.css";
 import "./problem-dashboard-header.css";
@@ -18,7 +20,8 @@ import "./dashboard-cockpit.css";
 import "./dashboard-management-layout.css";
 
 const T = { brand:"应收对账管理系统", sub:"AR RECONCILIATION MANAGEMENT", history:"对账看板", current:"本季度对账详细情况", import:"数据导入", tracker:"未解决客户跟进", cockpit:"管理层驾驶舱", issue:"问题解决看板", local:"自动保存：已保存" };
-type View = "history" | "current" | "import" | "tracker" | "cockpit" | "problem";
+type View = "history" | "current" | "import" | "tracker" | "cockpit" | "problem" | "settings";
+type AccountUser = { accountId: string; name: string; accountType: "REGION_ACCOUNT" | "ADMIN_ACCOUNT"; regionScope: { kind: "ALL" } | { kind: "SELECTED"; regions: string[] } };
 
 function GlobalQuarterFilter() {
   const { quarters, quarter, selectQuarter } = useDashboardData();
@@ -28,6 +31,9 @@ function GlobalQuarterFilter() {
 
 export default function Home() {
   const [view, setView] = useState<View>("history");
+  const [user, setUser] = useState<AccountUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [tab, setTab] = useState<"cockpit" | "issue">("cockpit");
   // All reconciliation workbooks live in browser storage.  Delay their
   // rendering until the browser has mounted so SSR never compares an empty
@@ -61,12 +67,29 @@ export default function Home() {
   useEffect(() => {
     setHydrated(true);
   }, []);
+  const refreshSession = () => {
+    setAuthLoading(true);
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((response) => response.ok ? response.json() : { user: null })
+      .then((payload) => setUser(payload.user ?? null))
+      .catch(() => setUser(null))
+      .finally(() => setAuthLoading(false));
+  };
+  useEffect(() => { refreshSession(); }, []);
 
   if (!hydrated) {
     return <main className="app-shell app-shell-loading" aria-busy="true"><div>正在加载本机对账数据…</div></main>;
   }
+  if (authLoading) {
+    return <main className="app-shell app-shell-loading" aria-busy="true"><div>正在加载本机对账数据…</div></main>;
+  }
+  if (!user) return <AccountLogin onLoggedIn={refreshSession} />;
+  if (view === "settings" && user.accountType === "ADMIN_ACCOUNT") return <><AccountManagement onClose={() => setView("history")} />{passwordOpen && <ChangePassword onClose={() => setPasswordOpen(false)} />}</>;
+  const logout = async () => { await fetch("/api/auth/me", { method: "DELETE" }); setUser(null); setView("history"); };
+  const canImport = user.accountType === "ADMIN_ACCOUNT";
+  const readPurpose = view === "history" ? "dashboard" : "operational";
 
-  return <DashboardDataProvider><main className={`app-shell ${view === "current" ? "reconciliation-page" : ""}`}>
+  return <DashboardDataProvider key={user.accountId + ":" + readPurpose} purpose={readPurpose}><main className={`app-shell ${view === "current" ? "reconciliation-page" : ""}`}>
     <aside className="side-nav">
       <div className="side-brand"><span className="sidebar-logo-wrap" aria-hidden="true"><span className="sidebar-logo-glow" /><svg className="sidebar-logo" viewBox="0 0 48 50"><image href="/sidebar-neon/logo.png" width="48" height="50" /></svg></span><div><strong>{T.brand}</strong><span>AR RECONCILIATION<br />MANAGEMENT</span></div></div>
       <nav aria-label="桌面业务导航">
@@ -75,17 +98,17 @@ export default function Home() {
         <button className={view === "tracker" ? "selected" : ""} aria-current={view === "tracker" ? "page" : undefined} onClick={() => openTracker()}><i><SidebarIcon name="customer" solid={view === "tracker"} /></i>{T.tracker}</button>
         <button className={view === "cockpit" && tab === "cockpit" ? "selected" : ""} onClick={() => cockpit("cockpit")}><i><SidebarIcon name="clock" solid={view === "cockpit" && tab === "cockpit"} /></i>{T.cockpit}</button>
         <button className={view === "problem" ? "selected" : ""} aria-current={view === "problem" ? "page" : undefined} onClick={() => setView("problem")}><i><SidebarIcon name="issue" solid={view === "problem"} /></i>{T.issue}</button>
-        <button className={view === "import" ? "selected" : ""} onClick={() => setView("import")}><i><SidebarIcon name="upload" solid={view === "import"} /></i>{T.import}</button>
-        <button onClick={() => setView("current")}><i><SidebarIcon name="settings" /></i>系统设置</button>
+        {canImport && <button className={view === "import" ? "selected" : ""} onClick={() => setView("import")}><i><SidebarIcon name="upload" solid={view === "import"} /></i>{T.import}</button>}
+        {user.accountType === "ADMIN_ACCOUNT" && <button onClick={() => setView("settings")}><i><SidebarIcon name="settings" /></i>账号与权限</button>}
       </nav>
       <div className="sidebar-illustration" aria-hidden="true" />
       <div className="side-note"><b>让对账更简单</b><span>让数据更有价值</span></div>
     </aside>
     <section className="work-area">
-      <header className="work-header"><div><span className="mobile-work-brand" aria-hidden="true">☰ {T.brand}</span><h1>{title}</h1><p>{hint}</p></div>{view === "problem" ? <div className="problem-header-actions"><small>{`◷ 数据更新时间：${updatedAt}`}</small><button onClick={() => window.dispatchEvent(new Event("problem-dashboard-refresh"))}>↻ 刷新数据</button><button className="primary" onClick={() => openTracker()}>进入未解决客户跟进 ›</button></div> : <div className="header-status"><span className="header-user">◉ 当前用户</span><small>{`数据更新时间：${updatedAt}`}</small><span>✓ {T.local}</span></div>}</header>
+      <header className="work-header"><div><span className="mobile-work-brand" aria-hidden="true">☰ {T.brand}</span><h1>{title}</h1><p>{hint}</p></div>{view === "problem" ? <div className="problem-header-actions"><small>{`◷ 数据更新时间：${updatedAt}`}</small><button onClick={() => window.dispatchEvent(new Event("problem-dashboard-refresh"))}>↻ 刷新数据</button><button className="primary" onClick={() => openTracker()}>进入未解决客户跟进 ›</button></div> : <div className="header-status"><span className="header-user">◉ {user.name}</span><small>{`数据更新时间：${updatedAt}`}</small><button onClick={() => setPasswordOpen(true)}>修改密码</button><button onClick={() => void logout()}>退出</button></div>}</header>
       <div className="work-content">
         {view !== "current" && view !== "import" && view !== "problem" && <GlobalQuarterFilter />}
-        {view === "history" ? <><CurrentYearLinkedSummary/><section className="dashboard-management-layer"><Q1ActionPanel/><Q1SpecialPanels/></section><ReconciliationHistoryDashboard/></> : view === "current" ? <QuarterlyReconciliation/> : view === "import" ? <QuarterlyReconciliation mode="import"/> : view === "tracker" ? <UnresolvedFollowupDashboard/> : view === "problem" ? <ProblemDashboard onOpenFollowup={openTracker}/> : <ManagementCockpit activeTab={tab} onTabChange={setTab}/>}
+        {view === "history" ? <><CurrentYearLinkedSummary/><section className="dashboard-management-layer"><Q1ActionPanel isAdmin={user.accountType === "ADMIN_ACCOUNT"} ownRegions={user.regionScope.kind === "SELECTED" ? user.regionScope.regions : []}/><Q1SpecialPanels isAdmin={user.accountType === "ADMIN_ACCOUNT"} ownRegions={user.regionScope.kind === "SELECTED" ? user.regionScope.regions : []}/></section><ReconciliationHistoryDashboard/></> : view === "current" ? <QuarterlyReconciliation/> : view === "import" ? <QuarterlyReconciliation mode="import"/> : view === "tracker" ? <UnresolvedFollowupDashboard isAdmin={user.accountType === "ADMIN_ACCOUNT"}/> : view === "problem" ? <ProblemDashboard onOpenFollowup={openTracker}/> : <ManagementCockpit activeTab={tab} onTabChange={setTab} isAdmin={user.accountType === "ADMIN_ACCOUNT"} ownRegions={user.regionScope.kind === "SELECTED" ? user.regionScope.regions : []}/>}
       </div>
     </section>
     <nav className="mobile-bottom-nav" aria-label="业务导航">
@@ -94,7 +117,7 @@ export default function Home() {
       <button type="button" className={view === "tracker" ? "selected" : ""} aria-label={T.tracker} onClick={() => openTracker()}><i>●</i><span>跟进</span></button>
       <button type="button" className={view === "cockpit" && tab === "cockpit" ? "selected" : ""} aria-label={T.cockpit} onClick={() => cockpit("cockpit")}><i>◴</i><span>驾驶舱</span></button>
       <button type="button" className={view === "problem" ? "selected" : ""} aria-label={T.issue} onClick={() => setView("problem")}><i>!</i><span>问题</span></button>
-      <button type="button" className={view === "import" ? "selected" : ""} aria-label={T.import} onClick={() => setView("import")}><i>↑</i><span>导入</span></button>
+      {canImport && <button type="button" className={view === "import" ? "selected" : ""} aria-label={T.import} onClick={() => setView("import")}><i>↑</i><span>导入</span></button>}
     </nav>
-  </main></DashboardDataProvider>;
+  </main>{passwordOpen && <ChangePassword onClose={() => setPasswordOpen(false)} />}</DashboardDataProvider>;
 }

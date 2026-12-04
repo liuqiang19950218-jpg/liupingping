@@ -1,0 +1,13 @@
+{
+  "database": "quarterly_recon_v3_test",
+  "postgresMajor": 16,
+  "systemIdentifier": "7706794628806213668",
+  "containerName": "quarterly-recon-v3-test-postgres",
+  "containerId": "afa0bff7e1c594e3fe7c38bb2e4a61e77c8ec87af1f9fb5f3014cec9fbd68fc2",
+  "network": "quarterly-recon-v3-test-net",
+  "volume": "quarterly-recon-v3-test-pg16-data:/var/lib/postgresql/data",
+  "publishedAddress": "127.0.0.1",
+  "publishedPort": "15435",
+  "serverPort": "5432",
+  "sshHost": "Hermes-V3"
+}

@@ -1,9 +1,12 @@
+import { getSpdGlobalSummary } from "../../../../../lib/server/recon/spd-summary";
 import {
   getQuarter,
   getSpdDashboardByQuarter,
   isValidQuarterCode,
 } from "../../../../../lib/server/recon/recon";
 import { handleRouteError, notFound } from "../../../../../lib/server/recon/errors";
+import { requireModuleRead } from "../../../../../lib/server/auth/guard";
+import { readScope } from "../../../../../lib/server/auth/context";
 
 export const runtime = "nodejs";
 
@@ -25,7 +28,7 @@ type RouteContext = { params: Promise<{ code: string }> };
 //   - "是" and "否" both count as submitted; only blank/NULL counts as unsubmitted.
 //   - Raw 账套/区域/客户名称 are returned as source truth; reconciliationId may be null.
 //   - source_payload / remark are NOT exposed to the frontend.
-export async function GET(_request: Request, context: RouteContext) {
+export async function GET(request: Request, context: RouteContext) {
   const { code } = await context.params;
   if (!isValidQuarterCode(code)) {
     return Response.json(
@@ -34,12 +37,14 @@ export async function GET(_request: Request, context: RouteContext) {
     );
   }
   try {
-    const quarter = await getQuarter(code);
+    // Global aggregates and scoped raw details have separate server read paths.
+    const auth=await requireModuleRead(request,"global_spd_dashboard"); const quarter = await getQuarter(code);
     if (!quarter) {
       throw notFound(`季度 ${code} 不存在`);
     }
-    const data = await getSpdDashboardByQuarter(code);
-    return Response.json(data, { headers: corsHeaders });
+    const data = await getSpdDashboardByQuarter(code,readScope(auth,"quarterly_detail"));
+    const globalSummary = await getSpdGlobalSummary(code);
+    return Response.json({ ...data, detailSummary: data.summary, summary: globalSummary.summary, globalSummary }, { headers: { ...corsHeaders, "cache-control": "no-store" } });
   } catch (error) {
     return handleRouteError(error, corsHeaders);
   }

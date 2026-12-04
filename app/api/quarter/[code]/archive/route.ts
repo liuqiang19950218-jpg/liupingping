@@ -1,3 +1,5 @@
+import { requireAdmin } from "../../../../../lib/server/auth/guard";
+import { handleRouteError as authRouteError } from "../../../../../lib/server/recon/errors";
 import { env } from "cloudflare:workers";
 import { isValidQuarterCode } from "../../../../../lib/server/recon/recon";
 
@@ -32,6 +34,7 @@ async function errorResponse(response: Response) {
 }
 
 export async function GET(request: Request, context: RouteContext) {
+  try { await requireAdmin(request); } catch (error) { return authRouteError(error, {}); }
   const { code } = await context.params;
   if (!isValidQuarterCode(code)) return Response.json({ error: "无效的季度代码。" }, { status: 400 });
   const download = new URL(request.url).searchParams.get("download") === "1";

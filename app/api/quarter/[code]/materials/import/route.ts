@@ -1,3 +1,4 @@
+import { requireAdmin, requireSameOrigin } from "../../../../../../lib/server/auth/guard";
 import { importQuarterMaterials } from "../../../../../../lib/server/recon/materials-import";
 import { handleRouteError, readJsonBody, invalidInput } from "../../../../../../lib/server/recon/errors";
 
@@ -17,6 +18,8 @@ type RouteContext = { params: Promise<{ code: string }> };
 // [code]; the client never supplies a quarter UUID.
 // Writes recon.material_status (SPD-A). Never touches spd_dashboard_rows.
 export async function POST(request: Request, context: RouteContext) {
+  try { await requireAdmin(request); requireSameOrigin(request); } catch (error) { return handleRouteError(error, {}); }
+
   const { code } = await context.params;
   try {
     const body = await readJsonBody(request);
@@ -26,7 +29,7 @@ export async function POST(request: Request, context: RouteContext) {
     if (!headers.length || !rows.length) {
       throw invalidInput("请求体必须包含非空 headers 和 rows");
     }
-    const result = await importQuarterMaterials(code, { sourceFileName, headers, rows });
+    const result = await importQuarterMaterials(await requireAdmin(request), code, { sourceFileName, headers, rows });
     return Response.json(result, { status: 201, headers: corsHeaders });
   } catch (error) {
     return handleRouteError(error, corsHeaders);

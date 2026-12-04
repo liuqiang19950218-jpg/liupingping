@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import test from "node:test";
+
+const root=fileURLToPath(new URL("..",import.meta.url)); const out=mkdtempSync(join(tmpdir(),"recon-account-auth-"));
+execFileSync(process.execPath,[join(root,"node_modules/typescript/bin/tsc"),join(root,"lib/server/auth/context.ts"),join(root,"lib/server/auth/password.ts"),"--target","ES2022","--module","NodeNext","--moduleResolution","NodeNext","--outDir",out],{stdio:"inherit"});
+const context=await import(pathToFileURL(join(out,"context.js")).href); const password=await import(pathToFileURL(join(out,"password.js")).href);
+test("V3 has exactly fourteen fixed region accounts plus ADMIN",()=>{assert.equal(context.REGION_ACCOUNTS.length,14);assert.equal(new Set(context.REGION_ACCOUNTS.map(([id])=>id)).size,14);assert.equal(context.ADMIN_ACCOUNT_ID,"ADMIN");assert.equal(context.accountRegion("REGION_SUZHOU"),"苏州");assert.equal(context.accountRegion("REGION_16"),null);});
+test("only the fixed reconciliation and SPD dashboards have global read scope",()=>{const regional={accountId:"REGION_SUZHOU",accountName:"苏州",accountType:"REGION_ACCOUNT",regionScope:{kind:"SELECTED",regions:["苏州"]},sessionId:"s",authenticated:true};assert.deepEqual(context.readScope(regional,"global_reconciliation_dashboard"),{kind:"ALL"});assert.deepEqual(context.readScope(regional,"global_spd_dashboard"),{kind:"ALL"});for(const businessModule of ["quarterly_detail","unresolved_followup","management_cockpit","problem_dashboard"])assert.deepEqual(context.readScope(regional,businessModule),{kind:"SELECTED",regions:["苏州"]});assert.equal(context.canEditRegion(regional,"苏州"),true);assert.equal(context.canEditRegion(regional,"南京"),false);assert.equal(context.canDeleteRecord(regional,"苏州","REGION_SUZHOU"),true);assert.equal(context.canDeleteRecord(regional,"苏州","REGION_NANJING"),false);});
+test("only ADMIN can import or manage accounts",()=>{const region={accountId:"REGION_SUZHOU",accountName:"苏州",accountType:"REGION_ACCOUNT",regionScope:{kind:"SELECTED",regions:["苏州"]},sessionId:"s",authenticated:true};const admin={...region,accountId:"ADMIN",accountName:"管理员",accountType:"ADMIN_ACCOUNT",regionScope:{kind:"ALL"}};assert.equal(context.canReadModule(region,"data_import"),false);assert.equal(context.canReadModule(region,"account_management"),false);assert.equal(context.canReadModule(admin,"data_import"),true);assert.equal(context.canDeleteRecord(admin,"南京",null),true);});
+test("password hashing uses salted scrypt and rejects wrong secrets",async()=>{const hash=await password.hashPassword("independent-v3-password");assert.match(hash,/^scrypt\$/);assert.equal(await password.verifyPassword("independent-v3-password",hash),true);assert.equal(await password.verifyPassword("wrong-password",hash),false);await assert.rejects(password.hashPassword("short"));});

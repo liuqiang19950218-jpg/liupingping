@@ -1,3 +1,4 @@
+import { requireWriteAccess } from "../../../../../../lib/server/auth/guard";
 import {
   isValidQuarterCode,
   isValidUuid,
@@ -15,7 +16,7 @@ const corsHeaders = {
 
 type RouteContext = { params: Promise<{ code: string; materialId: string }> };
 
-export async function DELETE(_request: Request, context: RouteContext) {
+export async function DELETE(request: Request, context: RouteContext) {
   const { code, materialId } = await context.params;
   if (!isValidQuarterCode(code) || !isValidUuid(materialId)) {
     return Response.json(
@@ -24,7 +25,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
     );
   }
   try {
-    const result = await deleteQuarterMaterial(code, materialId);
+    const result = await deleteQuarterMaterial(await requireWriteAccess(request), code, materialId);
     return Response.json(result, { headers: corsHeaders });
   } catch (error) {
     return handleRouteError(error, corsHeaders);

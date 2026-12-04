@@ -16,6 +16,9 @@
 import {
   withPostgresTransaction,
 } from "../../../db/postgres";
+import type { AuthContext } from "../auth/context";
+import { validateAttachmentReferences } from "../auth/attachments";
+import { lockWriteSession, authorizeReconciliation, requireAdminContext, creationSource, softDelete } from "../auth/write-policy";
 import { invalidInput, notFound, conflict } from "./errors";
 import { verifyLedgerInvoice } from "../ledger/ledger";
 import {
@@ -205,7 +208,7 @@ async function resolveDifferenceItemInQuarter(
      FROM recon.difference_items d
      JOIN recon.reconciliations r ON r.id = d.reconciliation_id
      JOIN recon.quarters q ON q.id = r.quarter_id
-     WHERE d.id = $1`,
+     WHERE d.id = $1 AND d.deleted_at IS NULL FOR UPDATE OF d`,
     [itemId],
   );
   if (!res.rowCount) throw notFound("差额明细不存在");
@@ -230,7 +233,7 @@ async function resolveMaterialInQuarter(
     `SELECT m.id, m.reconciliation_id::text, m.quarter_id, q.code AS quarter_code
      FROM recon.material_status m
      JOIN recon.quarters q ON q.id = m.quarter_id
-     WHERE m.id = $1`,
+     WHERE m.id = $1 AND m.deleted_at IS NULL FOR UPDATE OF m`,
     [materialId],
   );
   if (!res.rowCount) throw notFound("资料状态记录不存在");
@@ -260,11 +263,14 @@ async function getQuarterByCode(
 // Reconciliation PATCH
 // ---------------------------------------------------------------------------
 export async function patchReconciliation(
+  auth: AuthContext,
   quarterCode: string,
   reconciliationId: string,
   patch: Record<string, unknown>,
 ) {
   return withPostgresTransaction(async (client) => {
+    await lockWriteSession(client, auth);
+    await authorizeReconciliation(client, auth, reconciliationId);
     const ref = await resolveReconciliationInQuarter(client, quarterCode, reconciliationId);
 
     const sets: string[] = [];
@@ -434,7 +440,7 @@ function normalizeVerificationStatus(value: unknown): string {
 // ledger dataset (active HISTORICAL_BASE UNION current quarter snapshot) and
 // decides matched / not_found itself. A required verification that does not
 // match is REJECTED (409) so a forged "matched" cannot be persisted.
-async function enforceLedgerVerification(
+export async function enforceLedgerVerification(
   client: { query: (sql: string, params?: unknown[]) => Promise<{ rowCount: number | null; rows: Row[] }> },
   quarterCode: string,
   category: string,
@@ -500,11 +506,14 @@ function toDifferenceItemResource(row: Row) {
 }
 
 export async function createDifferenceItem(
+  auth: AuthContext,
   quarterCode: string,
   reconciliationId: string,
   input: Record<string, unknown>,
 ) {
   return withPostgresTransaction(async (client) => {
+    await lockWriteSession(client, auth);
+    await authorizeReconciliation(client, auth, reconciliationId);
     const ref = await resolveReconciliationInQuarter(client, quarterCode, reconciliationId);
     const category = normalizeCategory(input.category);
     const invoiceNo = normalizeString(input.invoiceNo, "发票号");
@@ -529,29 +538,33 @@ export async function createDifferenceItem(
     );
     const verificationStatus = enforced.verificationStatus;
     const attachmentKeys = normalizeAttachmentKeys(input.attachmentKeys);
+    await validateAttachmentReferences(client, reconciliationId, attachmentKeys);
 
     const res = await client.query(
       `INSERT INTO recon.difference_items
         (reconciliation_id, category, invoice_no, invoice_date, difference_amount,
-         difference_description, verification_status, attachment_keys)
-       VALUES ($1, $2, $3, $4, $5::numeric, $6, $7, $8::jsonb)
+         difference_description, verification_status, attachment_keys, created_by_account_id, data_source)
+       VALUES ($1, $2, $3, $4, $5::numeric, $6, $7, $8::jsonb, $9, $10)
        RETURNING id::text, category, invoice_no,
          to_char(invoice_date, 'YYYY-MM-DD') AS invoice_date,
          difference_amount::text, difference_description, verification_status,
          attachment_keys`,
-      [ref.id, category, invoiceNo, invoiceDate, amount, description, verificationStatus, JSON.stringify(attachmentKeys)],
+      [ref.id, category, invoiceNo, invoiceDate, amount, description, verificationStatus, JSON.stringify(attachmentKeys), auth.accountId, creationSource(auth)],
     );
     return toDifferenceItemResource(res.rows[0]);
   });
 }
 
 export async function updateDifferenceItem(
+  auth: AuthContext,
   quarterCode: string,
   reconciliationId: string,
   itemId: string,
   input: Record<string, unknown>,
 ) {
   return withPostgresTransaction(async (client) => {
+    await lockWriteSession(client, auth);
+    await authorizeReconciliation(client, auth, reconciliationId);
     const item = await resolveDifferenceItemInQuarter(client, quarterCode, itemId);
     if (item.reconciliationId !== reconciliationId) {
       throw conflict("差额明细不属于该对账记录");
@@ -599,11 +612,10 @@ export async function updateDifferenceItem(
     if ("differenceDescription" in input) {
       pushSet("difference_description", normalizeString(input.differenceDescription, "差额说明"));
     }
-    // Server-authoritative verification: when any verification-relevant field
-    // changed (category/invoiceNo/invoiceDate/amount), re-verify against the PG
-    // ledger and override verification_status. A client-supplied
-    // verificationStatus is NEVER trusted for invoice categories.
-    if (verificationFieldsChanged) {
+    // A status-only request also needs a fresh ledger decision. Unrelated edits
+    // leave an existing verification result untouched.
+    if (verificationFieldsChanged || "verificationStatus" in input) {
+      if ("verificationStatus" in input) normalizeVerificationStatus(input.verificationStatus);
       const enforced = await enforceLedgerVerification(
         client,
         quarterCode,
@@ -613,10 +625,9 @@ export async function updateDifferenceItem(
         nextAmount,
       );
       pushSet("verification_status", enforced.verificationStatus);
-    } else if ("verificationStatus" in input) {
-      pushSet("verification_status", normalizeVerificationStatus(input.verificationStatus));
     }
     if ("attachmentKeys" in input) {
+      await validateAttachmentReferences(client, reconciliationId, normalizeAttachmentKeys(input.attachmentKeys));
       pushSet("attachment_keys", JSON.stringify(normalizeAttachmentKeys(input.attachmentKeys)));
     }
     if (sets.length === 0) throw invalidInput("没有可更新的字段");
@@ -636,16 +647,19 @@ export async function updateDifferenceItem(
 }
 
 export async function deleteDifferenceItem(
+  auth: AuthContext,
   quarterCode: string,
   reconciliationId: string,
   itemId: string,
 ) {
   return withPostgresTransaction(async (client) => {
+    await lockWriteSession(client, auth);
+    const authorizedRegion = await authorizeReconciliation(client, auth, reconciliationId);
     const item = await resolveDifferenceItemInQuarter(client, quarterCode, itemId);
     if (item.reconciliationId !== reconciliationId) {
       throw conflict("差额明细不属于该对账记录");
     }
-    await client.query(`DELETE FROM recon.difference_items WHERE id = $1`, [itemId]);
+    await softDelete(client, auth, "difference_items", itemId, authorizedRegion);
     return { deleted: true, id: itemId, quarter: quarterCode, reconciliationId };
   });
 }
@@ -658,7 +672,7 @@ async function findFollowupItem(
   reconciliationId: string,
 ): Promise<{ id: string } | null> {
   const res = await client.query(
-    `SELECT id FROM recon.followup_items WHERE reconciliation_id = $1`,
+    `SELECT id FROM recon.followup_items WHERE reconciliation_id = $1 AND deleted_at IS NULL FOR UPDATE`,
     [reconciliationId],
   );
   return res.rowCount ? { id: res.rows[0].id as string } : null;
@@ -708,11 +722,14 @@ function normalizeFollowupScalars(input: Record<string, unknown>) {
 }
 
 export async function createFollowup(
+  auth: AuthContext,
   quarterCode: string,
   reconciliationId: string,
   input: Record<string, unknown>,
 ) {
   return withPostgresTransaction(async (client) => {
+    await lockWriteSession(client, auth);
+    await authorizeReconciliation(client, auth, reconciliationId);
     const ref = await resolveReconciliationInQuarter(client, quarterCode, reconciliationId);
     const existing = await findFollowupItem(client, ref.id);
     if (existing) throw conflict("该对账记录已存在跟进记录");
@@ -731,14 +748,14 @@ export async function createFollowup(
     const res = await client.query(
       `INSERT INTO recon.followup_items
          (reconciliation_id, follow_status, process_stage, risk_level,
-          expected_complete_at, next_follow_up_at, latest_follow_up_at, closed_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          expected_complete_at, next_follow_up_at, latest_follow_up_at, closed_at, created_by_account_id, data_source)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING id::text, follow_status, process_stage, risk_level,
          expected_complete_at::text, next_follow_up_at::text,
          latest_follow_up_at::text, closed_at::text`,
       [ref.id, followStatus, scalars.processStage, riskLevel,
        scalars.expectedCompleteAt, scalars.nextFollowUpAt,
-       scalars.latestFollowUpAt, scalars.closedAt],
+       scalars.latestFollowUpAt, scalars.closedAt, auth.accountId, creationSource(auth)],
     );
     const item = res.rows[0];
     let eventCreated = false;
@@ -751,11 +768,14 @@ export async function createFollowup(
 }
 
 export async function updateFollowup(
+  auth: AuthContext,
   quarterCode: string,
   reconciliationId: string,
   input: Record<string, unknown>,
 ) {
   return withPostgresTransaction(async (client) => {
+    await lockWriteSession(client, auth);
+    await authorizeReconciliation(client, auth, reconciliationId);
     const ref = await resolveReconciliationInQuarter(client, quarterCode, reconciliationId);
     const item = await findFollowupItem(client, ref.id);
     if (!item) throw notFound("该对账记录没有跟进记录，请先创建");
@@ -809,11 +829,14 @@ export async function updateFollowup(
 }
 
 export async function addFollowupEvent(
+  auth: AuthContext,
   quarterCode: string,
   reconciliationId: string,
   input: Record<string, unknown>,
 ) {
   return withPostgresTransaction(async (client) => {
+    await lockWriteSession(client, auth);
+    await authorizeReconciliation(client, auth, reconciliationId);
     const ref = await resolveReconciliationInQuarter(client, quarterCode, reconciliationId);
     const item = await findFollowupItem(client, ref.id);
     if (!item) throw notFound("该对账记录没有跟进记录，请先创建");
@@ -825,15 +848,17 @@ export async function addFollowupEvent(
 }
 
 export async function deleteFollowup(
+  auth: AuthContext,
   quarterCode: string,
   reconciliationId: string,
 ) {
   return withPostgresTransaction(async (client) => {
+    await lockWriteSession(client, auth);
+    const authorizedRegion = await authorizeReconciliation(client, auth, reconciliationId);
     const ref = await resolveReconciliationInQuarter(client, quarterCode, reconciliationId);
     const item = await findFollowupItem(client, ref.id);
     if (!item) throw notFound("该对账记录没有跟进记录");
-    // DELETE cascades to followup_events via FK ON DELETE CASCADE.
-    await client.query(`DELETE FROM recon.followup_items WHERE id = $1`, [item.id]);
+    await softDelete(client, auth, "followup_items", item.id, authorizedRegion);
     return { deleted: true, id: item.id, quarter: quarterCode, reconciliationId: ref.id };
   });
 }
@@ -849,11 +874,14 @@ function normalizeMaterialType(value: unknown): string {
 }
 
 export async function upsertReconciliationMaterial(
+  auth: AuthContext,
   quarterCode: string,
   reconciliationId: string,
   input: Record<string, unknown>,
 ) {
   return withPostgresTransaction(async (client) => {
+    await lockWriteSession(client, auth);
+    await authorizeReconciliation(client, auth, reconciliationId);
     const ref = await resolveReconciliationInQuarter(client, quarterCode, reconciliationId);
     const materialType = normalizeMaterialType(input.materialType);
     const provided = normalizeBoolean(input.provided, "provided");
@@ -861,7 +889,7 @@ export async function upsertReconciliationMaterial(
 
     const existing = await client.query(
       `SELECT id FROM recon.material_status
-       WHERE reconciliation_id = $1 AND material_type = $2`,
+       WHERE reconciliation_id = $1 AND material_type = $2 AND deleted_at IS NULL FOR UPDATE`,
       [ref.id, materialType],
     );
     if (existing.rowCount) {
@@ -875,23 +903,26 @@ export async function upsertReconciliationMaterial(
     }
     const res = await client.query(
       `INSERT INTO recon.material_status
-         (reconciliation_id, quarter_id, account_set_id, customer_id, material_type, provided, raw_value)
-       SELECT $1, r.quarter_id, r.account_set_id, r.customer_id, $2, $3, $4
+         (reconciliation_id, quarter_id, account_set_id, customer_id, material_type, provided, raw_value, created_by_account_id, data_source)
+       SELECT $1, r.quarter_id, r.account_set_id, r.customer_id, $2, $3, $4, $5, $6
        FROM recon.reconciliations r WHERE r.id = $1
        RETURNING id::text, material_type, provided, raw_value, reconciliation_id::text`,
-      [ref.id, materialType, provided, rawValue],
+      [ref.id, materialType, provided, rawValue, auth.accountId, creationSource(auth)],
     );
     return { ...res.rows[0], quarter: quarterCode, reconciliationId: ref.id, scope: "reconciliation" };
   });
 }
 
 export async function updateReconciliationMaterial(
+  auth: AuthContext,
   quarterCode: string,
   reconciliationId: string,
   materialId: string,
   input: Record<string, unknown>,
 ) {
   return withPostgresTransaction(async (client) => {
+    await lockWriteSession(client, auth);
+    await authorizeReconciliation(client, auth, reconciliationId);
     const m = await resolveMaterialInQuarter(client, quarterCode, materialId);
     if (m.reconciliationId !== reconciliationId) {
       throw conflict("资料状态不属于该对账记录");
@@ -909,25 +940,31 @@ export async function updateReconciliationMaterial(
 }
 
 export async function deleteReconciliationMaterial(
+  auth: AuthContext,
   quarterCode: string,
   reconciliationId: string,
   materialId: string,
 ) {
   return withPostgresTransaction(async (client) => {
+    await lockWriteSession(client, auth);
+    const authorizedRegion = await authorizeReconciliation(client, auth, reconciliationId);
     const m = await resolveMaterialInQuarter(client, quarterCode, materialId);
     if (m.reconciliationId !== reconciliationId) {
       throw conflict("资料状态不属于该对账记录");
     }
-    await client.query(`DELETE FROM recon.material_status WHERE id = $1`, [materialId]);
+    await softDelete(client, auth, "material_status", materialId, authorizedRegion);
     return { deleted: true, id: materialId, quarter: quarterCode, reconciliationId };
   });
 }
 
 export async function upsertQuarterMaterial(
+  auth: AuthContext,
   quarterCode: string,
   input: Record<string, unknown>,
 ) {
   return withPostgresTransaction(async (client) => {
+    await lockWriteSession(client, auth);
+    requireAdminContext(auth);
     const quarter = await getQuarterByCode(client, quarterCode);
     const materialType = normalizeMaterialType(input.materialType);
     const provided = normalizeBoolean(input.provided, "provided");
@@ -935,7 +972,7 @@ export async function upsertQuarterMaterial(
 
     const existing = await client.query(
       `SELECT id FROM recon.material_status
-       WHERE quarter_id = $1 AND material_type = $2 AND reconciliation_id IS NULL`,
+       WHERE quarter_id = $1 AND material_type = $2 AND reconciliation_id IS NULL AND deleted_at IS NULL FOR UPDATE`,
       [quarter.id, materialType],
     );
     if (existing.rowCount) {
@@ -948,25 +985,28 @@ export async function upsertQuarterMaterial(
       return { ...res.rows[0], quarter: quarterCode, scope: "quarter", reconciliationId: null };
     }
     const res = await client.query(
-      `INSERT INTO recon.material_status (quarter_id, material_type, provided, raw_value)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO recon.material_status (quarter_id, material_type, provided, raw_value, created_by_account_id, data_source)
+       VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING id::text, material_type, provided, raw_value`,
-      [quarter.id, materialType, provided, rawValue],
+      [quarter.id, materialType, provided, rawValue, auth.accountId, creationSource(auth)],
     );
     return { ...res.rows[0], quarter: quarterCode, scope: "quarter", reconciliationId: null };
   });
 }
 
 export async function deleteQuarterMaterial(
+  auth: AuthContext,
   quarterCode: string,
   materialId: string,
 ) {
   return withPostgresTransaction(async (client) => {
+    await lockWriteSession(client, auth);
+    requireAdminContext(auth);
     const m = await resolveMaterialInQuarter(client, quarterCode, materialId);
     if (m.reconciliationId !== null) {
       throw conflict("该记录不是季度级资料状态");
     }
-    await client.query(`DELETE FROM recon.material_status WHERE id = $1`, [materialId]);
+    await softDelete(client, auth, "material_status", materialId, null);
     return { deleted: true, id: materialId, quarter: quarterCode };
   });
 }
