@@ -23,7 +23,10 @@ registerHooks({
     if (path.endsWith("/lib/server/recon/recon.ts")) return { format: "module", shortCircuit: true, source: `
       export const isValidQuarterCode = (code) => /^\\d{4}-Q[1-4]$/.test(code);
       export const getQuarter = async () => ({code:"2026-Q2"});
-      const fixture = (key, scope) => { if(scope.kind!=="ALL")throw new Error("display not globally scoped"); return globalThis.__r42.fixture[key]; };
+      const fixture = (key, scope) => { const data=globalThis.__r42.fixture[key];
+        if(scope.kind==="ALL")return data;
+        const ids=new Set(globalThis.__r42.fixture.rows.filter(row=>scope.regions.includes(row.region)).map(row=>row.id));
+        return key==="rows"?data.filter(row=>ids.has(row.id)):data.filter(row=>ids.has(row.reconciliationId)); };
       export const getReconciliations = async (code,scope) => fixture("rows",scope);
       export const getDifferenceItemsByQuarter = async (code,scope) => fixture("differences",scope);
       export const getFollowupsByQuarter = async (code,scope) => fixture("followups",scope);
@@ -38,7 +41,7 @@ registerHooks({
         globalThis.__r42.reads++;
         if(globalThis.__r42.fail) throw new Error("fixture DB offline");
         if(sql.startsWith("BEGIN") || sql === "COMMIT" || sql === "ROLLBACK") return {rows:[],rowCount:0};
-        if(sql.includes("SELECT name FROM recon.regions")) return {rows:globalThis.__r42.fixture.regions.map(name=>({name})),rowCount:14};
+        if(sql.includes("SELECT name FROM recon.regions")) return {rows:globalThis.__r42.fixture.regions.filter(name=>!params?.[0]||params[0].includes(name)).map(name=>({name})),rowCount:14};
         if(sql.includes("COUNT(*)::int AS total")) return { rows: [], rowCount: 0 };
         if(sql.includes("FROM recon.quarters")) return {rows:[{id:"quarter"}],rowCount:1};
         if(sql.includes("SELECT reg.name AS region")) return {rows:[{region:params[0]}],rowCount:1};
@@ -69,7 +72,7 @@ const followups=rows.map((row)=>({reconciliationId:row.id,followStatus:"pending"
 globalThis.__r42.fixture={rows,materials,differences,followups,regions};
 const displayRoute=await import("../app/api/quarter/[code]/dashboard-display/route.ts");
 const cockpitRoute=await import("../app/api/quarter/[code]/cockpit-summary/route.ts");
-test("fixture GET handlers: fifteen authenticated sessions get identical display and filter responses; anonymous denied",async()=>{
+test("fixture GET handlers: fifteen authenticated sessions get identical dashboard aggregates and locally scoped cockpit responses; anonymous denied",async()=>{
  let expected;
  for(const auth of accounts){globalThis.__r42.auth=auth;
   const response=await displayRoute.GET(new Request("http://localhost/api/quarter/2026-Q2/dashboard-display"),{params:Promise.resolve({code:"2026-Q2"})});
@@ -77,26 +80,26 @@ test("fixture GET handlers: fifteen authenticated sessions get identical display
   for(const change of [{},{accountSet:"A"},{cleared:"未对清"},{follow:"pending"}]){
    const query=new URLSearchParams({...filters,...change});const result=await cockpitRoute.GET(new Request("http://localhost/cockpit?"+query),{params:Promise.resolve({code:"2026-Q2"})});assert.equal(result.status,200);
    const data=await result.json();assert.equal(data.aging.length,4);assert.ok(data.aging.every(bucket=>!Object.hasOwn(bucket,"details")));
-   if(auth.accountType==="ADMIN_ACCOUNT")globalThis.__r42[query]=data;else assert.deepEqual(data,globalThis.__r42[query]);
+   if(auth.accountType==="ADMIN_ACCOUNT")globalThis.__r42[query]=data;else { assert.equal(data.metrics.allCustomerCount,change.accountSet && regions.indexOf(auth.regionScope.regions[0])%2===0 ? 0 : 3); assert.ok(data.regions.every(row=>auth.regionScope.regions.includes(row.region))); }
   }
  }
  globalThis.__r42.auth=null;assert.equal((await displayRoute.GET(new Request("http://localhost/display"),{params:Promise.resolve({code:"2026-Q2"})})).status,401);
 });
 test("synthetic: all fifteen accounts agree on global lists, seven material types, replies and filtered cockpit KPIs",()=>{
  const expected=buildGlobalDisplay(rows,materials,differences,null,"2026-Q2");
- assert.equal(expected.actions.length,14); assert.equal(expected.special.unaccounted.length,14); assert.equal(expected.special.replyRates.length,14);assert.equal(expected.special.collection.length,7);
+ assert.equal(expected.metrics.unclear,14); assert.equal(expected.metrics.unaccounted,14); assert.equal(expected.special.replyRates.length,14);assert.equal(expected.special.collection.length,7);
  assert.equal(expected.special.collection.find(x=>x.kind==="transit").total,28);
  assert.equal(expected.special.replyRates.reduce((n,r)=>n+r.total,0),28);
  const serialized=JSON.stringify(expected); for(const field of ["SECRET-INVOICE","customerBookAmount","attachmentKeys","reconciliationId"])assert.ok(!serialized.includes(field));
  for(const auth of accounts){
   assert.deepEqual(buildGlobalDisplay(rows,materials,differences,null,"2026-Q2"),expected,auth.accountId);
   for(const change of [{},{accountSet:"A"},{owner:"甲"},{cleared:"未对清"},{follow:"pending"},{region:"苏州",accountSet:"A"}]){
-   const f={...filters,...change};assert.equal(canUseCockpitFilters(auth,f),true);
+   const f={...filters,...change};assert.equal(canUseCockpitFilters(auth,f),auth.accountType==="ADMIN_ACCOUNT"||f.region==="全部"||auth.regionScope.regions.includes(f.region));
    const run=customerScope=>aggregateCockpit({reconciliations:rows,differences,followups,materials,regionNames:regions,filters:f,customerScope});
    assert.deepEqual(run(auth.regionScope.regions??null),run(null),auth.accountId+JSON.stringify(f));
   }
   if(auth.accountType==="REGION_ACCOUNT"){
-   assert.equal(canUseCockpitFilters(auth,{...filters,customer:"南京"}),false);
+   assert.equal(canUseCockpitFilters(auth,{...filters,customer:"南京"}),true);
    assert.equal(canUseCockpitFilters(auth,{...filters,region:auth.regionScope.regions[0],customer:"客户"}),true);
   }
  }
@@ -134,6 +137,6 @@ test("presentation boundaries: global projections separate from regional raw dat
  assert.equal(existsSync(resolve(root,"app/global-region-summary.css")),false);
  for(const kept of ["metric-grid","区域对账表现","DifferenceAgingAnalysisCard","DifferenceStructureChart","risks","AgingDetailDrawer"])assert.ok(cockpit.includes(kept));
  const provider=read("app/dashboard-postgres-data.tsx");assert.match(provider,/getDashboardDisplay/);assert.match(provider,/reconciliationApi.list\(quarterCode, controller.signal, purpose\)/);
- const special=read("app/Q1SpecialPanels.tsx");assert.match(special,/const data = display\?\.special/);assert.match(special,/canDrill\(region\)/);
- assert.doesNotMatch(read("app/Q1ActionPanel.tsx"),/reconciliation-open-current-detail|location.href/);
+ const special=read("app/Q1SpecialPanels.tsx");assert.match(special,/const data = display \? \{ \.\.\.display.special/);assert.match(special,/canDrill\(region\)/);
+ assert.match(read("app/Q1ActionPanel.tsx"),/canDrillCustomerList/);
 });

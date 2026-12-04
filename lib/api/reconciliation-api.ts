@@ -1,4 +1,5 @@
 import type { GlobalDisplay } from "../dashboard-display";
+import type { DashboardCustomerLists } from "../dashboard-customer-lists";
 /** Browser client for the same-origin reconciliation runtime API. */
 export type Reconciliation = {
   id: string; sourceRowKey: string | null; quarterCode: string;
@@ -228,6 +229,7 @@ export type CockpitSummary = { options: { accountSets: string[]; owners: string[
 const purposePath = (quarter: string, purpose: ReadPurpose, resource: string) => purpose === "dashboard" ? `/api/quarter/${encodeURIComponent(quarter)}/${resource}` : `/api/quarter/${encodeURIComponent(quarter)}/operational/${resource}`;
 export const reconciliationApi = {
   getDashboardDisplay: (quarter: string, signal?: AbortSignal) => request<GlobalDisplay & { quarter: string }>(`/api/quarter/${encodeURIComponent(quarter)}/dashboard-display`, {}, signal),
+  getDashboardCustomerLists: (quarter: string, signal?: AbortSignal) => request<DashboardCustomerLists & { quarter: string }>(`/api/quarter/${encodeURIComponent(quarter)}/dashboard-customer-lists`, {}, signal),
   getDashboardSummary: (quarter: string, signal?: AbortSignal) => request<{ quarter: string; regions: RegionSummary[] }>(`/api/quarter/${encodeURIComponent(quarter)}/dashboard-summary`, {}, signal),
   getCockpitSummary: (quarter: string, filters: CockpitFilters, signal?: AbortSignal) => request<CockpitSummary>(`/api/quarter/${encodeURIComponent(quarter)}/cockpit-summary?${new URLSearchParams(filters)}`, {}, signal),
   listQuarters: (signal?: AbortSignal, purpose: ReadPurpose = "dashboard") => request<{ quarters: Quarter[] }>(`/api/quarters?purpose=${purpose}`, {}, signal),

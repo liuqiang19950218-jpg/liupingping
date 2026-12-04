@@ -67,13 +67,13 @@ test("HTTP fixture: fifteen SPD sessions; global aggregates identical; SQL-scope
  }finally{await new Promise(done=>server.close(done));}
 });
 const cockpitRows=regions.map((region,i)=>({id:`customer-${i}`,quarter:"2026-Q2",region,accountSet:"A",customer:`账龄客户[${i}]`,owner:"负责人",filled:true,cleared:false,followStatus:"pending",differenceInvoices:[{category:"transit",invoice:`发票${i}`,date:"2026-04-01",amount:i+1,note:"原因"}]}));
-test("aging: all accounts share global cards; drawers separately render global and accessible totals, including no-own-detail buckets",()=>{
+test("aging: management cockpit cards and drawers share session-scoped amounts and customers",()=>{
  const globalBuckets=aging.buildDifferenceAgingBuckets(cockpitRows,"2026-Q2");
  for(const auth of accounts){
   const localRows=auth.accountType==="ADMIN_ACCOUNT"?cockpitRows:cockpitRows.filter(row=>auth.regionScope.regions.includes(row.region));
   const localBuckets=aging.buildDifferenceAgingBuckets(localRows,"2026-Q2");
-  for(const bucket of globalBuckets){const combined={...bucket,details:localBuckets.find(x=>x.level===bucket.level).details};const value=scope.agingScopeSummary(combined);assert.equal(value.globalAmount,bucket.amount);assert.equal(value.globalCustomerCount,bucket.customerCount);assert.equal(value.ownAmount,combined.details.reduce((n,x)=>n+x.differenceAmount,0));assert.equal(value.ownCustomerCount,combined.details.length);
-   const html=renderToStaticMarkup(React.createElement(agingUI.AgingDetailDrawer,{bucket:combined,detailLabel:scope.detailScopeLabel(auth.accountType==="ADMIN_ACCOUNT",auth.regionScope.regions??[],"客户"),onClose(){},onOpenReconciliation(){},formatAmount:String}));assert.ok(html.includes("全区域统计金额"));assert.ok(html.includes("可查看明细金额"));for(const row of cockpitRows)if(auth.accountType!=="ADMIN_ACCOUNT"&&!auth.regionScope.regions.includes(row.region))assert.ok(!html.includes(row.customer));
+  for(const bucket of globalBuckets){const combined=localBuckets.find(x=>x.level===bucket.level);const value=scope.agingScopeSummary(combined);assert.equal(value.globalAmount,combined.amount);assert.equal(value.globalCustomerCount,combined.customerCount);assert.equal(value.ownAmount,combined.details.reduce((n,x)=>n+x.differenceAmount,0));assert.equal(value.ownCustomerCount,combined.details.length);
+   const html=renderToStaticMarkup(React.createElement(agingUI.AgingDetailDrawer,{bucket:combined,detailLabel:scope.detailScopeLabel(auth.accountType==="ADMIN_ACCOUNT",auth.regionScope.regions??[],"客户"),onClose(){},onOpenReconciliation(){},formatAmount:String}));assert.ok(html.includes("当前范围统计金额"));assert.ok(html.includes("可查看明细金额"));for(const row of cockpitRows)if(auth.accountType!=="ADMIN_ACCOUNT"&&!auth.regionScope.regions.includes(row.region))assert.ok(!html.includes(row.customer));
   }
   const html=renderToStaticMarkup(React.createElement(agingUI.DifferenceAgingAnalysisCard,{buckets:globalBuckets.map(b=>({...b,details:[]})),onOpen(){},formatAmount:String}));assert.ok(!html.includes("disabled"));assert.ok(html.includes("14家客户"));
  }

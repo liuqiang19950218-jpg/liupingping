@@ -5,15 +5,15 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
-import { prepareBuild, sourceFromGit, verifySourceTree, generatedPath, manifestPath } from '../scripts/release-metadata.mjs';
+import { prepareBuild, sourceFromGit, sourceFromWorktree, sourceDigest, verifySourceTree, generatedPath, manifestPath } from '../scripts/release-metadata.mjs';
 import { prepareRelease } from '../scripts/prepare-release.mjs';
 import { versionPayload, validateReleaseMetadata } from '../lib/version-metadata.mjs';
 
-const sample = { sourceGitSha: 'a'.repeat(40), buildTime: '2026-11-02T00:00:00.000Z', environment: 'formal', releaseId: 'formal-20261102-01', buildSha: 'legacy-marker' };
+const sample = { sourceGitSha: 'a'.repeat(40), buildTime: '2026-11-02T00:00:00.000Z', environment: 'formal', releaseId: 'formal-20261102-01', sourceSha256: 'c'.repeat(64), buildSha: 'c'.repeat(64), sourceKind: 'git-commit', sourceDirty: false };
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
 function fixture(t) {
   const root = mkdtempSync(path.join(tmpdir(), 'recon-version-test-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => { assert.ok(path.resolve(root).startsWith(path.resolve(tmpdir()) + path.sep)); rmSync(root, { recursive: true, force: true }); });
   const cwd = path.join(root, 'repo');
   mkdirSync(path.join(cwd, 'app/api/version'), { recursive: true });
   mkdirSync(path.join(cwd, 'lib'));
@@ -29,13 +29,14 @@ function fixture(t) {
   return { root, cwd, sha: git(cwd, 'rev-parse', 'HEAD') };
 }
 
-test('four version fields and legacy marker remain distinct', () => {
+test('verified source identity cannot be overwritten by a runtime legacy marker', () => {
   const result = versionPayload(sample, 'runtime-marker');
   assert.equal(result.sourceGitSha, sample.sourceGitSha);
   assert.equal(result.buildTime, sample.buildTime);
   assert.equal(result.environment, 'formal');
   assert.equal(result.releaseId, sample.releaseId);
-  assert.equal(result.buildSha, 'runtime-marker');
+  assert.equal(result.buildSha, sample.sourceSha256);
+  assert.equal(result.sourceSha256, sample.sourceSha256);
   assert.equal(result.releaseStatus, 'released');
 });
 
@@ -58,7 +59,9 @@ test('actual Git HEAD is derived automatically, old BUILD_TIME is ignored', (t) 
   const before = Date.now();
   const result = prepareBuild(cwd, { ENVIRONMENT: 'staging', BUILD_SHA: 'keep-marker', BUILD_TIME: '2000-01-01T00:00:00Z' });
   assert.equal(result.sourceGitSha, sha);
-  assert.equal(result.buildSha, 'keep-marker');
+  assert.equal(result.buildSha, result.sourceSha256);
+  assert.match(result.sourceSha256, /^[0-9a-f]{64}$/);
+  assert.notEqual(result.buildSha, 'keep-marker');
   assert.ok(Date.parse(result.buildTime) >= before && Date.parse(result.buildTime) <= Date.now());
   assert.match(result.releaseId, /^staging-/);
 });
@@ -151,7 +154,9 @@ test('real route GET/OPTIONS uses build commit, ignores runtime source override 
   assert.equal(response.body.buildTime, built.buildTime);
   assert.equal(response.body.environment, 'staging');
   assert.equal(response.body.releaseId, 'staging-route-test');
-  assert.equal(response.body.buildSha, 'runtime-old-marker');
+  assert.equal(response.body.buildSha, built.sourceSha256);
+  assert.equal(response.body.sourceSha256, built.sourceSha256);
+  assert.notEqual(response.body.buildSha, 'runtime-old-marker');
   assert.equal(response.cors, '*');
   assert.equal(response.cache, 'no-store');
   assert.equal(response.options, 204);
@@ -166,4 +171,75 @@ test('real route rejects a development artifact relabeled as formal', (t) => {
   assert.equal(response.status, 503);
   assert.equal(response.body.sourceGitSha, null);
   assert.equal(response.body.releaseStatus, 'invalid');
+});
+
+
+test('dirty candidate records exact tracked and untracked source hashes without inventing a commit', (t) => {
+  const { cwd, sha } = fixture(t);
+  writeFileSync(path.join(cwd, 'lib/new-uncommitted.mjs'), 'export default 42;');
+  const manifest = sourceFromWorktree(cwd);
+  assert.equal(manifest.sourceGitSha, null);
+  assert.equal(manifest.baseGitSha, sha);
+  assert.equal(manifest.sourceDirty, true);
+  assert.equal(manifest.sourceKind, 'worktree-candidate');
+  assert.match(manifest.files['lib/new-uncommitted.mjs'], /^[0-9a-f]{64}$/);
+  assert.equal(manifest.sourceSha256, sourceDigest(manifest.files));
+  verifySourceTree(cwd, manifest);
+  const before = manifest.sourceSha256;
+  writeFileSync(path.join(cwd, 'lib/new-uncommitted.mjs'), 'export default 43;');
+  assert.notEqual(sourceFromWorktree(cwd).sourceSha256, before);
+  assert.throws(() => verifySourceTree(cwd, manifest), /differs from Git manifest/);
+  assert.throws(() => verifySourceTree(cwd, { ...manifest, sourceSha256: '0'.repeat(64) }), /source SHA-256/);
+});
+
+test('staging candidate archive preserves dirty provenance without Git and rejects formal relabeling or tampering', async (t) => {
+  const { root, cwd, sha } = fixture(t);
+  writeFileSync(path.join(cwd, 'lib/candidate.mjs'), 'export default "candidate";');
+  const archivePath = path.join(root, 'candidate.tgz');
+  const prepared = prepareRelease({ cwd, environment: 'staging', releaseId: 'staging-candidate-test', archivePath, candidate: true });
+  assert.equal(prepared.sourceGitSha, null);
+  assert.equal(prepared.sourceDirty, true);
+  assert.throws(() => prepareRelease({ cwd, environment: 'formal', archivePath, candidate: true }), /staging only/);
+  const extracted = path.join(root, 'candidate-extracted');
+  mkdirSync(extracted);
+  execFileSync('tar', ['-xzf', archivePath, '-C', extracted]);
+  const built = prepareBuild(extracted, { BUILD_SHA: 'old-r43-marker' });
+  assert.equal(built.sourceGitSha, null);
+  assert.equal(built.baseGitSha, sha);
+  assert.equal(built.sourceDirty, true);
+  assert.equal(built.releaseStatus, 'candidate');
+  assert.equal(built.buildSha, prepared.sourceSha256);
+  assert.equal(versionPayload(built, 'old-r43-marker').buildSha, prepared.sourceSha256);
+  assert.throws(() => prepareBuild(extracted, { ENVIRONMENT: 'formal' }), /identity differs/);
+  assert.throws(() => prepareBuild(extracted, { SOURCE_GIT_SHA: sha }), /SOURCE_GIT_SHA/);
+  const routeUrl = pathToFileURL(path.join(extracted, 'app/api/version/route.mjs')).href;
+  const program = `const {GET}=await import(${JSON.stringify(routeUrl)});const r=await GET();console.log(JSON.stringify({status:r.status,body:await r.json()}));`;
+  const run = environment => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', program], { env: { ...process.env, ENVIRONMENT: environment, BUILD_SHA: 'old-r43-marker' } }).toString());
+  const response = run('staging');
+  assert.equal(response.status, 200);
+  assert.equal(response.body.releaseStatus, 'candidate');
+  assert.equal(response.body.sourceGitSha, null);
+  assert.equal(response.body.buildSha, prepared.sourceSha256);
+  assert.equal(run('formal').status, 503);
+  writeFileSync(path.join(extracted, 'lib/candidate.mjs'), 'changed after delivery');
+  assert.throws(() => prepareBuild(extracted, {}), /differs from Git manifest/);
+});
+
+test('development build has an exact source digest and old build/source markers cannot pose as its commit', (t) => {
+  const { cwd, sha } = fixture(t);
+  writeFileSync(path.join(cwd, 'lib/dirty.mjs'), 'uncommitted');
+  const built = prepareBuild(cwd, { BUILD_SHA: 'old-r43-marker', SOURCE_GIT_SHA: sha });
+  assert.equal(built.sourceGitSha, null);
+  assert.equal(built.baseGitSha, sha);
+  assert.equal(built.sourceDirty, true);
+  assert.equal(built.releaseStatus, 'unreleased');
+  assert.match(built.sourceSha256, /^[0-9a-f]{64}$/);
+  assert.equal(built.buildSha, built.sourceSha256);
+  assert.equal(versionPayload(built, 'old-r43-marker').buildSha, built.sourceSha256);
+});
+
+test('dirty or candidate metadata cannot masquerade as a released Git commit', () => {
+  assert.throws(() => validateReleaseMetadata({ ...sample, sourceDirty: true }), /clean Git commit/);
+  assert.throws(() => validateReleaseMetadata({ ...sample, sourceKind: 'worktree-candidate' }), /clean Git commit/);
+  assert.throws(() => validateReleaseMetadata({ ...sample, buildSha: 'old-r43-marker' }), /source SHA-256/);
 });

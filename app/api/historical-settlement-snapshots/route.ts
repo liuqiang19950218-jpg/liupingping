@@ -8,6 +8,7 @@ import { listHistoricalSettlementSnapshots } from "../../../lib/server/recon/his
 export const runtime = "nodejs";
 
 const corsHeaders = {
+  "cache-control": "no-store",
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, OPTIONS",
   "access-control-allow-headers": "content-type",
@@ -17,7 +18,7 @@ const corsHeaders = {
 export async function GET(request: Request) {
   try { await requireAuth(request); } catch (error) { return authRouteError(error, {}); }
   try {
-    return Response.json(await listHistoricalSettlementSnapshots(readScope(await requireModuleRead(request, "management_cockpit"), "management_cockpit")), { headers: corsHeaders });
+    return Response.json(await listHistoricalSettlementSnapshots(readScope(await requireModuleRead(request, "global_reconciliation_dashboard"), "global_reconciliation_dashboard")), { headers: corsHeaders });
   } catch (error) {
     return authRouteError(error, corsHeaders);
   }

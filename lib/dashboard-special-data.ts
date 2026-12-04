@@ -1,4 +1,5 @@
 import { differenceReasonsByReconciliation } from "./difference-reason-summary.mjs";
+import { isSettled, isUnsettled } from "./reconciliation-settlement-status.mjs";
 import type { MaterialStatus, QuarterDifferenceItem, Reconciliation, SpdDashboardData } from "./api/reconciliation-api";
 
 export type SavedSheet = { headers?: string[]; rows?: unknown[][] };
@@ -78,6 +79,10 @@ export const isMarkedUnreconciled = (row: unknown[], headers: string[]) => {
 };
 export const isReconciled = (row: unknown[], headers: string[]) =>
   !isMarkedUnreconciled(row, headers) && isReconciledAmount(cell(row, headers, "\u5ba2\u6237\u8d26\u9762\u91d1\u989d"));
+export const isStandardMaterialEligible = (row: unknown[], headers: string[]) => {
+  const status = cell(row, headers, "\u662f\u5426\u5bf9\u6e05");
+  return isSettled(status) || isUnsettled(status);
+};
 export const isProvided = (value: string) => ["\u5df2\u63d0\u4f9b", "\u662f"].includes(normalize(value));
 // SPD表的是/否都表示已经填报；只有空白才是未收集。
 export const isSpdCollected = (value: string) => value.trim() !== "";
@@ -159,14 +164,15 @@ export function specialData(sheet?: SavedSheet, spdSheet?: SavedSheet) {
   const headers = sheet?.headers ?? [];
   const source = sheet?.rows ?? [];
   const reconciled = source.filter((row) => isReconciled(row, headers));
+  const standardEligible = source.filter((row) => isStandardMaterialEligible(row, headers));
   // 在途证明只面向有对账差额、且已对账的客户。未对账客户在前一步
   // 已被排除，因此不会进入该资料的应收集数、已收集数或区域收集率。
   const transitApplicable = reconciled.filter((row) => hasReconciliationDifference(row, headers));
-  const regions = [...new Set(reconciled.map((row) => cell(row, headers, "\u533a\u57df") || "\u672a\u586b\u5199"))];
+  const regions = [...new Set(source.map((row) => cell(row, headers, "\u533a\u57df") || "\u672a\u586b\u5199"))];
   const collection = MATERIALS.map((material, order): CollectionRow => {
     const fromSpdSheet = spdCollectionForMaterial(material, spdSheet, order);
     if (fromSpdSheet) return fromSpdSheet;
-    const population = material.kind === "transit" ? transitApplicable : reconciled;
+    const population = material.kind === "transit" ? transitApplicable : standardEligible;
     const materialRegions = material.kind === "transit"
       ? [...new Set(population.map((row) => cell(row, headers, "\u533a\u57df") || "\u672a\u586b\u5199"))]
       : regions;

@@ -52,14 +52,14 @@ test("a middle query failure rolls back and releases the same connection", async
 });
 
 test("route passes one client to all four existing readers and preserves auth and response wiring", () => {
-  assert.match(route, /requireModuleRead\(request, "global_reconciliation_dashboard"\)/);
+  assert.match(route, /requireModuleRead\(request, "management_cockpit"\)/);
   assert.match(route, /canUseCockpitFilters\(auth, filters\)/);
   assert.match(route, /readCockpitSnapshot\(withPostgresClient, \{/);
   for (const [reader, name] of [
     ["reconciliations", "getReconciliations"], ["differences", "getDifferenceItemsByQuarter"],
     ["followups", "getFollowupsByQuarter"], ["materials", "getMaterialStatusByQuarter"],
   ]) {
-    assert.match(route, new RegExp(`${reader}: \\(client: PostgresClient\\) => ${name}\\(code, all, client\\)`));
+    assert.match(route, new RegExp(`${reader}: \\(client: PostgresClient\\) => ${name}\\(code, scope, client\\)`));
     assert.match(recon, new RegExp(`function ${name}\\(code: string, scope: RegionScope = \\{ kind: "ALL" \\}, snapshotClient\\?: PostgresClient\\)`));
   }
   assert.match(route, /aggregateCockpit\(\{ reconciliations, differences, followups, materials, regionNames, filters, customerScope, onEligible:/);

@@ -1,9 +1,11 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import "./dashboard-customer-lists.css";
+import { canDrillCustomerList } from "../lib/dashboard-customer-lists";
 import { collectionScopeSummary, detailScopeLabel } from "../lib/detail-scope-summary";
 import { useDashboardData } from "./dashboard-postgres-data";
-import { pgSheet, pgSpdSheet, numberOf, normalize, cell, materialCell, isReconciled, isSpdCollected, isCollected, hasReconciliationDifference, spdCollectionRows, spdFieldAliases, formatPercent, type MaterialKind, type MaterialDefinition, type CollectionRow, type ReplyRateRow, type CollectionDrillRow, type CollectionDrilldown, type CollectionDrillSelection, type SavedSheet } from "../lib/dashboard-special-data";
+import { pgSheet, pgSpdSheet, numberOf, normalize, cell, materialCell, isReconciled, isStandardMaterialEligible, isSpdCollected, isCollected, hasReconciliationDifference, spdCollectionRows, spdFieldAliases, formatPercent, type MaterialKind, type MaterialDefinition, type CollectionRow, type ReplyRateRow, type CollectionDrillRow, type CollectionDrilldown, type CollectionDrillSelection, type SavedSheet } from "../lib/dashboard-special-data";
 import "./q1-special-panels.css";
 import "./q1-special-panels-layout-overrides.css";
 import "./q1-special-drilldown.css";
@@ -101,9 +103,9 @@ function buildCollectionDrilldown(
   const source = sourceSheet?.rows ?? [];
   const population = fromSpd
     ? spdCollectionRows(sourceSheet)
-    : source.filter((row) => isReconciled(row, headers)).filter(
-        (row) => material.kind !== "transit" || hasReconciliationDifference(row, headers),
-      );
+    : source.filter((row) => material.kind === "transit"
+      ? isReconciled(row, headers) && hasReconciliationDifference(row, headers)
+      : isStandardMaterialEligible(row, headers));
   const aliases = fromSpd ? spdFieldAliases(material) : material.aliases;
   const rows = population.map((row, index) => {
     const sourceStatus = materialCell(row, headers, aliases);
@@ -174,7 +176,7 @@ function CollectionOverviewCard({ rows, onDrilldown, expanded, onToggle, followS
 
 function ReplyRateCard({ rows, onDrilldown }: { rows: ReplyRateRow[]; onDrilldown: (region: string) => void }) {
   return <article className="collection-card reply-card">
-    <header className="collection-card-head"><h3>{S.effectiveReply} <InfoTip text="有效回函率 = 已有效回函客户数 ÷ 已对账客户数。" /></h3></header>
+    <header className="collection-card-head"><h3>{S.effectiveReply} <InfoTip text="有效回函率 = 已盖章客户数 ÷ 应收集对账函客户数。" /></h3></header>
     <div className="reply-rate-list">{rows.length ? rows.map((item, index) => <button className="reply-rate-row" type="button" key={item.name} title={`${item.name}${formatPercent(item.rate)}`} onClick={() => onDrilldown(item.name)}>
       <ReplyLevelDot rank={index + 1} rate={item.rate} /><strong>{item.name}</strong><span className="reply-count">{item.replied} / {item.total}</span><b>{formatPercent(item.rate)}</b>
     </button>) : <p className="collection-empty">{S.noData}</p>}</div>
@@ -222,7 +224,7 @@ function CollectionDrilldownDialog({ data, globalSummary, detailLabel, onClose }
 }
 
 export function Q1SpecialPanels({ isAdmin, ownRegions }: { isAdmin: boolean; ownRegions: string[] }) {
-  const { quarter: selected, rows, differenceItems, materialStatus, spdDashboard, display, displayLoading: loading, displayError: error } = useDashboardData();
+  const { quarter: selected, rows, differenceItems, materialStatus, spdDashboard, customerLists, customerListsLoading, customerListsError, selectQuarter, display, displayLoading: loading, displayError: error } = useDashboardData();
   const canDrill = useCallback((region: string) => isAdmin || ownRegions.includes(region), [isAdmin, ownRegions]);
   const phoneLayout = usePhoneLayout();
   const [tab, setTab] = useState<"collection" | "unaccounted">("unaccounted");
@@ -241,7 +243,13 @@ export function Q1SpecialPanels({ isAdmin, ownRegions }: { isAdmin: boolean; own
   const showUnaccounted = phoneLayout ? mobileTab === "unaccounted" : true;
   const sheet = useMemo(() => pgSheet(rows, materialStatus, differenceItems, selected?.code ?? ""), [rows, materialStatus, differenceItems, selected?.code]);
   const spdSheet = useMemo(() => pgSpdSheet(spdDashboard), [spdDashboard]);
-  const data = display?.special;
+  const data = display ? { ...display.special, unaccounted: customerLists?.unaccounted ?? [] } : undefined;
+  const openUnaccountedCustomer = (item: { region: string; customer: string }) => {
+    if (!selected || !canDrillCustomerList(isAdmin, ownRegions, item.region)) return;
+    localStorage.setItem("reconciliation-detail-target", JSON.stringify({ customer: item.customer }));
+    selectQuarter(selected.code);
+    window.dispatchEvent(new Event("reconciliation-open-current-detail"));
+  };
   const globalDrillSummary = drillSelection?.type === "material"
     ? data?.collection.find((item) => item.kind === drillSelection.material.kind)
     : (() => { const reply = data?.replyRates.find((item) => drillSelection?.type === "reply" && item.name === drillSelection.region); return reply ? { completed: reply.replied, total: reply.total, rate: reply.rate } : undefined; })();
@@ -255,15 +263,15 @@ export function Q1SpecialPanels({ isAdmin, ownRegions }: { isAdmin: boolean; own
   return <section className={`q1-special desktop-special-${tab} mobile-special-${mobileTab}`}>
     <div className="special-head"><div><p>{quarter} {S.specialInfo}</p><h2>{S.pageTitle}</h2></div><div className="special-tabs desktop-special-tabs" role="tablist" aria-label={S.pageTitle}>
       <button role="tab" aria-selected={tab === "collection"} className={tab === "collection" ? "active" : ""} onClick={() => setTab("collection")}>{S.collection}</button>
-      <button role="tab" aria-selected={tab === "unaccounted"} className={tab === "unaccounted" ? "active" : ""} onClick={() => setTab("unaccounted")}>{S.unaccounted}</button>
+      <button role="tab" aria-selected={tab === "unaccounted"} className={tab === "unaccounted" ? "active" : ""} onClick={() => setTab("unaccounted")}>{S.unaccounted}（{data.unaccounted.length}）</button>
     </div><div className="special-tabs mobile-special-tabs" role="tablist" aria-label="专项管理情况手机内容切换">
       <button type="button" role="tab" aria-selected={mobileTab === "collection"} className={mobileTab === "collection" ? "active" : ""} onClick={() => setMobileTab("collection")}>{S.collection}</button>
       <button type="button" role="tab" aria-selected={mobileTab === "reply"} className={mobileTab === "reply" ? "active" : ""} onClick={() => setMobileTab("reply")}>{S.effectiveReply}</button>
-      <button type="button" role="tab" aria-selected={mobileTab === "unaccounted"} className={mobileTab === "unaccounted" ? "active" : ""} onClick={() => setMobileTab("unaccounted")}>{S.unaccounted}</button>
+      <button type="button" role="tab" aria-selected={mobileTab === "unaccounted"} className={mobileTab === "unaccounted" ? "active" : ""} onClick={() => setMobileTab("unaccounted")}>{S.unaccounted}（{data.unaccounted.length}）</button>
     </div></div>
     <div className="collection-dashboard">{showCollection ? <CollectionOverviewCard rows={data.collection} expanded={collectionExpanded} onToggle={() => setCollectionExpandedQuarter((value) => value === selected?.code ? null : selected?.code ?? null)} followScope={selected?.code ?? ""} expandedFollowKey={expandedFollowKey} onToggleFollow={(key) => setExpandedFollowKey((value) => value === key ? null : key)} onDrilldown={(material) => setDrillSelection({ type: "material", material })} /> : null}
       {showReply ? <ReplyRateCard rows={data.replyRates} onDrilldown={(region) => canDrill(region) && setDrillSelection({ type: "reply", region })} /> : null}
-      {showUnaccounted ? <div className={`special-legacy-panel mobile-unaccounted-panel${unaccountedExpanded ? " is-expanded" : ""}`}><VerticalScrollList><table><colgroup><col className="unaccounted-region-column" /><col className="unaccounted-customer-column" /><col className="unaccounted-reason-column" /></colgroup><thead><tr><th>{S.region}</th><th>{S.customer}</th><th>{S.note}</th></tr></thead><tbody>{data.unaccounted.length ? data.unaccounted.map((item, index) => <tr className={!unaccountedExpanded && index >= 4 ? "mobile-collapsed-row" : ""} key={`${item.region}-${item.customer}`}><td>{item.region}</td><td>{item.customer}</td><td className="unaccounted-reason-cell"><span className="unaccounted-reason-text" title={item.note || undefined}>{item.note || "—"}</span></td></tr>) : <tr><td colSpan={3}>{S.unaccountedEmpty}</td></tr>}</tbody></table></VerticalScrollList>{data.unaccounted.length > 4 ? <button type="button" className="mobile-unaccounted-expand" aria-expanded={unaccountedExpanded} onClick={() => setUnaccountedExpandedQuarter((value) => value === selected?.code ? null : selected?.code ?? null)}>{unaccountedExpanded ? "收起⌃" : `展开全部 ${data.unaccounted.length} 家⌄`}</button> : null}</div> : null}
+      {showUnaccounted ? <div className={`special-legacy-panel mobile-unaccounted-panel${unaccountedExpanded ? " is-expanded" : ""}`}><VerticalScrollList><table><colgroup><col className="unaccounted-region-column" /><col className="unaccounted-customer-column" /><col className="unaccounted-reason-column" /></colgroup><thead><tr><th>{S.region}</th><th>{S.customer}</th><th>{S.note}</th></tr></thead><tbody>{customerListsError ? <tr><td colSpan={3} role="alert">客户名单读取失败：{customerListsError}</td></tr> : customerListsLoading || !customerLists ? <tr><td colSpan={3}>正在读取未对账客户名单…</td></tr> : data.unaccounted.length ? data.unaccounted.map((item, index) => <tr className={!unaccountedExpanded && index >= 4 ? "mobile-collapsed-row" : ""} key={`${item.region}-${item.customer}`}><td>{item.region}</td><td>{canDrillCustomerList(isAdmin, ownRegions, item.region) ? <button type="button" className="dashboard-customer-link" onClick={() => openUnaccountedCustomer(item)}>{item.customer}</button> : item.customer}</td><td className="unaccounted-reason-cell"><span className="unaccounted-reason-text" title={item.note || undefined}>{item.note || "—"}</span></td></tr>) : <tr><td colSpan={3}>{S.unaccountedEmpty}</td></tr>}</tbody></table></VerticalScrollList>{data.unaccounted.length > 4 ? <button type="button" className="mobile-unaccounted-expand" aria-expanded={unaccountedExpanded} onClick={() => setUnaccountedExpandedQuarter((value) => value === selected?.code ? null : selected?.code ?? null)}>{unaccountedExpanded ? "收起⌃" : `展开全部 ${data.unaccounted.length} 家⌄`}</button> : null}</div> : null}
     </div>
     {drilldown && globalDrillSummary && <CollectionDrilldownDialog globalSummary={globalDrillSummary} detailLabel={detailScopeLabel(isAdmin, ownRegions, "资料")} data={drilldown} onClose={() => setDrillSelection(null)} />}
   </section>;

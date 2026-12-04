@@ -1,5 +1,5 @@
 export const REGION_ACCOUNTS = [
-  ["REGION_ANHUI", "安徽"], ["REGION_NANJING", "南京"], ["REGION_NANTONG", "南通"],
+  ["REGION_YANCHENG", "盐城"], ["REGION_NANJING", "南京"], ["REGION_NANTONG", "南通"],
   ["REGION_SUZHOU", "苏州"], ["REGION_WUXI", "无锡"], ["REGION_BLOOD_STATION", "血站"],
   ["REGION_LIANYUNGANG", "连云港"], ["REGION_SUQIAN", "宿迁"], ["REGION_HUAIAN", "淮安"],
   ["REGION_YANGZHOU", "扬州"], ["REGION_CHANGZHOU", "常州"], ["REGION_ZHENJIANG", "镇江"],

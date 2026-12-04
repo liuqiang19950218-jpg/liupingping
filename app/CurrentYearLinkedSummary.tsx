@@ -1,30 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { formatCents, useDashboardData } from "./dashboard-postgres-data";
-import { reconciliationApi, type CockpitSummary } from "../lib/api/reconciliation-api";
 
 export function CurrentYearLinkedSummary() {
-  const { quarter } = useDashboardData();
-  const [snapshot, setSnapshot] = useState<CockpitSummary | null>(null);
-  const [error, setError] = useState("");
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    const refresh = () => setRevision((value) => value + 1);
-    window.addEventListener("reconciliation-dashboard-updated", refresh);
-    return () => window.removeEventListener("reconciliation-dashboard-updated", refresh);
-  }, []);
-  useEffect(() => {
-    if (!quarter?.code) return;
-    const controller = new AbortController();
-    reconciliationApi.getCockpitSummary(quarter.code, { region: "全部", accountSet: "全部", owner: "全部", customer: "", cleared: "全部", follow: "全部" }, controller.signal)
-      .then((value) => { if (!controller.signal.aborted) { setSnapshot(value); setError(""); } })
-      .catch((caught: unknown) => { if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : "全区域汇总读取失败"); });
-    return () => controller.abort();
-  }, [quarter?.code, revision]);
+  const { quarter, display, displayError: error } = useDashboardData();
   if (error) return <section className="current-year-linked-summary dashboard-data-error" role="alert">季度看板数据读取失败：{error}</section>;
-  if (!snapshot || snapshot.quarter !== quarter?.code) return <section className="current-year-linked-summary" aria-busy="true"><span>正在读取 PostgreSQL 全区域季度数据…</span></section>;
-  const { clear, unclear, rate, total, unsettledDifferenceAmount } = snapshot.metrics;
+  if (!display) return <section className="current-year-linked-summary" aria-busy="true"><span>正在读取 PostgreSQL 全区域季度数据…</span></section>;
+  const { clear, unclear, rate, total, unsettledDifferenceAmount } = display.metrics;
   const unresolved = BigInt(Math.round(unsettledDifferenceAmount * 100));
   return (
     <section className="current-year-linked-summary">

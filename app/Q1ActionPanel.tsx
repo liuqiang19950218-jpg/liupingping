@@ -1,5 +1,7 @@
 "use client";
 
+import "./dashboard-customer-lists.css";
+import { canDrillCustomerList } from "../lib/dashboard-customer-lists";
 import { useState } from "react";
 import { useDashboardData } from "./dashboard-postgres-data";
 import "./q1-action-panel.css";
@@ -45,13 +47,19 @@ function exportList(items: ActionItem[]) {
   URL.revokeObjectURL(url);
 }
 
-export function Q1ActionPanel() {
-  const { quarter, display, displayLoading: loading, displayError: error } = useDashboardData();
+export function Q1ActionPanel({ isAdmin, ownRegions }: { isAdmin: boolean; ownRegions: string[] }) {
+  const { quarter, customerLists, customerListsLoading: loading, customerListsError: error, selectQuarter } = useDashboardData();
   const [expandedCustomer, setExpandedCustomer] = useState<string | null>(null);
-  const items: ActionItem[] = display?.actions ?? [];
+  const items: ActionItem[] = customerLists?.actions ?? [];
+  const openCustomer = (item: ActionItem) => {
+    if (!quarter || !canDrillCustomerList(isAdmin, ownRegions, item.region)) return;
+    localStorage.setItem("reconciliation-detail-target", JSON.stringify({ customer: item.customer }));
+    selectQuarter(quarter.code);
+    window.dispatchEvent(new Event("reconciliation-open-current-detail"));
+  };
   if (loading) return <section className="q1-actions" aria-busy="true">正在读取 PostgreSQL 季度数据…</section>;
   if (error) return <section className="q1-actions dashboard-data-error" role="alert">重点行动清单读取失败：{error}</section>;
-  if (!display) return <section className="q1-actions" aria-busy="true">正在读取 PostgreSQL 季度数据…</section>;
+  if (!customerLists) return <section className="q1-actions" aria-busy="true">正在读取 PostgreSQL 季度数据…</section>;
   return (
     <section className="q1-actions">
       <div className="action-heading">
@@ -59,7 +67,7 @@ export function Q1ActionPanel() {
           <p>{quarter?.label ?? "当前季度"} 专项跟进</p>
           <h2>未对清客户重点行动清单</h2>
           <span>
-            仅统计“26年1季度是否对清”明确为“未对清”的客户，共 {items.length}{" "}
+            仅统计“26年1季度是否对清”明确为“未对清”的客户，全区域共 {items.length}{" "}
             家；金额口径为公司应收金额。
           </span>
         </div>
@@ -94,7 +102,7 @@ export function Q1ActionPanel() {
                       {item.region}
                     </span>
                   </td>
-                  <td>{item.customer}</td>
+                  <td>{canDrillCustomerList(isAdmin, ownRegions, item.region) ? <button type="button" className="dashboard-customer-link" onClick={() => openCustomer(item)}>{item.customer}</button> : item.customer}</td>
                   <td>{item.companyReceivable}</td>
                   <td title={item.cause}>{item.cause}</td>
                   <td title={item.action}>{item.action}</td>
@@ -115,7 +123,7 @@ export function Q1ActionPanel() {
           const key = item.id;
           const expanded = expandedCustomer === key;
           return <article className="mobile-action-row" key={key}>
-            <div className="mobile-action-summary"><strong>{item.customer}</strong><span>{item.region}</span><b>{item.companyReceivable}</b><button type="button" aria-expanded={expanded} onClick={() => setExpandedCustomer(expanded ? null : key)}>{expanded ? "收起详情⌃" : "展开详情⌄"}</button></div>
+            <div className="mobile-action-summary"><strong>{canDrillCustomerList(isAdmin, ownRegions, item.region) ? <button type="button" className="dashboard-customer-link" onClick={() => openCustomer(item)}>{item.customer}</button> : item.customer}</strong><span>{item.region}</span><b>{item.companyReceivable}</b><button type="button" aria-expanded={expanded} onClick={() => setExpandedCustomer(expanded ? null : key)}>{expanded ? "收起详情⌃" : "展开详情⌄"}</button></div>
             {expanded ? <div className="mobile-action-details"><div className="mobile-action-detail-item"><b className="mobile-action-detail-label">核心原因</b><span className="mobile-action-detail-value">{item.cause}</span></div><div className="mobile-action-detail-item"><b className="mobile-action-detail-label">下一步动作</b><span className="mobile-action-detail-value">{item.action}</span></div></div> : null}
           </article>;
         }) : <p className="mobile-action-empty">暂无“26年1季度是否对清”为“未对清”的客户数据。</p>}

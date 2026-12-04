@@ -1,8 +1,9 @@
+import { aggregateCockpit } from "./cockpit-global-aggregate.mjs";
 import { buildDifferenceAgingBuckets } from "./difference-aging-data";
 import type { CockpitRow } from "../app/cockpit-data";
 import { isSettled, isUnsettled, settlementRate } from "./reconciliation-settlement-status.mjs";
 import { pgSheet, pgSpdSheet, specialData, withSpdSummary } from "./dashboard-special-data";
-import type { Reconciliation, MaterialStatus, QuarterDifferenceItem, SpdDashboardData } from "./api/reconciliation-api";
+import type { Reconciliation, MaterialStatus, QuarterDifferenceItem, QuarterFollowupItem, SpdDashboardData } from "./api/reconciliation-api";
 function splitResolutionSolution(value: string) {
   const solution = value.trim();
   if (!solution) return { cause: "—", action: "待填写" };
@@ -28,18 +29,24 @@ function splitResolutionSolution(value: string) {
 }
 
 
-export function buildGlobalDisplay(rows: Reconciliation[], materials: MaterialStatus[], differences: QuarterDifferenceItem[], spd: SpdDashboardData | null, quarter: string) {
+export function buildActionItems(rows: Reconciliation[]) {
+  return rows.filter(isUnsettled).map((row, index) => {
+    const split = splitResolutionSolution(row.solution ?? "");
+    return { id: `action-${index}`, region: row.region || "未填写", customer: row.customer || "—", companyReceivable: row.companyReceivable || "—", cause: split.cause, action: split.action };
+  });
+}
+
+export function buildGlobalDisplay(rows: Reconciliation[], materials: MaterialStatus[], differences: QuarterDifferenceItem[], spd: SpdDashboardData | null, quarter: string, followups: QuarterFollowupItem[] = []) {
   const special = withSpdSummary(specialData(pgSheet(rows, materials, differences, quarter), pgSpdSheet(spd)), spd);
   // Explicit display projection: never return account books, invoices or attachment keys.
   const settled = rows.filter(isSettled).length;
   const unsettled = rows.filter(isUnsettled).length;
+  const summary = aggregateCockpit({ reconciliations: rows, differences, followups, materials, regionNames: [], filters: { region: "全部", accountSet: "全部", owner: "全部", customer: "", cleared: "全部", follow: "全部" } });
   return {
     reconciliation: { settled, unsettled, rate: settlementRate({ settled, unsettled }) },
-    actions: rows.filter(isUnsettled).map((row, index) => {
-      const split = splitResolutionSolution(row.solution ?? "");
-      return { id: `action-${index}`, region: row.region || "未填写", customer: row.customer || "—", companyReceivable: row.companyReceivable || "—", cause: split.cause, action: split.action };
-    }),
-    special: { collection: special.collection, replyRates: special.replyRates, unaccounted: special.unaccounted },
+    metrics: summary.metrics,
+    regions: summary.regions,
+    special: { collection: special.collection, replyRates: special.replyRates },
   };
 }
 export type GlobalDisplay = ReturnType<typeof buildGlobalDisplay>;

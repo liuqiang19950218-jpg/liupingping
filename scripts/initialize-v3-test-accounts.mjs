@@ -1,11 +1,10 @@
 // Initialize only the dedicated V3 test database. Never accepts DATABASE_URL.
-import { randomBytes, scrypt as scryptCallback } from "node:crypto";
-import { promisify } from "node:util";
+import { hashInitialPassword } from "./account-initial-password.mjs";
 import { fileURLToPath } from "node:url";
 import { connectVerified, requiredRole, safeFailure } from "./v3-test-db-target.mjs";
 
 const expected = new Map([
-  ["REGION_ANHUI", "安徽"], ["REGION_NANJING", "南京"],
+  ["REGION_YANCHENG", "盐城"], ["REGION_NANJING", "南京"],
   ["REGION_NANTONG", "南通"], ["REGION_SUZHOU", "苏州"],
   ["REGION_WUXI", "无锡"], ["REGION_BLOOD_STATION", "血站"],
   ["REGION_LIANYUNGANG", "连云港"], ["REGION_SUQIAN", "宿迁"],
@@ -42,17 +41,6 @@ function hiddenPassword(label) {
   });
 }
 
-const scrypt = promisify(scryptCallback);
-async function hashPassword(password) {
-  if (password.length < 12 || password.length > 1024)
-    throw new Error("密码长度必须为 12 至 1024 个字符");
-  const salt = randomBytes(16);
-  const key = await scrypt(password, salt, 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
-  const result = `scrypt$16384$8$1$${salt.toString("base64url")}$${key.toString("base64url")}`;
-  key.fill(0);
-  return result;
-}
-
 export async function initializeV3TestAccounts() {
   if (!process.stdin.isTTY || !process.stdin.setRawMode)
     throw new Error("必须在交互终端输入密码；不接受管道、命令参数或文件中的密码");
@@ -79,7 +67,7 @@ export async function initializeV3TestAccounts() {
           .some((key) => permission[key] !== false))
       throw new Error("账号初始化角色或对象权限不足或过宽");
     const rows = (await client.query(
-      "SELECT account_id,account_type,region_name,password_hash FROM recon.auth_accounts ORDER BY account_id",
+      "SELECT account_id,account_type,region_name,password_hash FROM recon.auth_accounts WHERE active=true ORDER BY account_id",
     )).rows;
     if (rows.length !== expected.size || rows.some((row) =>
       !expected.has(row.account_id) || expected.get(row.account_id) !== row.region_name ||
@@ -89,13 +77,13 @@ export async function initializeV3TestAccounts() {
     const hashes = new Map();
     for (const row of rows.filter((item) => item.password_hash === null)) {
       const password = await hiddenPassword(row.account_id);
-      hashes.set(row.account_id, await hashPassword(password));
+      hashes.set(row.account_id, await hashInitialPassword(row.account_id, password));
     }
     await client.query("BEGIN");
     inTransaction = true;
     await client.query("SELECT pg_advisory_xact_lock(hashtext('v3_test_account_init'))");
     const locked = (await client.query(
-      "SELECT account_id,account_type,region_name FROM recon.auth_accounts ORDER BY account_id FOR UPDATE",
+      "SELECT account_id,account_type,region_name FROM recon.auth_accounts WHERE active=true ORDER BY account_id FOR UPDATE",
     )).rows;
     if (locked.length !== expected.size || locked.some((row) =>
       !expected.has(row.account_id) || expected.get(row.account_id) !== row.region_name ||

@@ -183,7 +183,7 @@ export function ManagementCockpit({ activeTab, onTabChange, isAdmin, ownRegions 
       watchdog = window.setTimeout(() => {
         if (!controller.signal.aborted) {
           controller.abort();
-          setSummaryError("全区域汇总请求超时，请重试");
+          setSummaryError("驾驶舱汇总请求超时，请重试");
           setSummaryLoading(false);
         }
       }, 15000);
@@ -192,7 +192,7 @@ export function ManagementCockpit({ activeTab, onTabChange, isAdmin, ownRegions 
         customer: f.customer, cleared: f.cleared, follow: f.follow,
       }, controller.signal)
         .then((data) => { if (!controller.signal.aborted) setSummaryState({ key: filterKey, data }); })
-        .catch((error: unknown) => { if (!controller.signal.aborted) setSummaryError(error instanceof Error ? error.message : "全区域汇总读取失败"); })
+        .catch((error: unknown) => { if (!controller.signal.aborted) setSummaryError(error instanceof Error ? error.message : "驾驶舱汇总读取失败"); })
         .finally(() => { if (watchdog !== null) window.clearTimeout(watchdog); if (!controller.signal.aborted) setSummaryLoading(false); });
     }, f.customer ? 300 : 0);
     return () => { window.clearTimeout(timer); if (watchdog !== null) window.clearTimeout(watchdog); controller.abort(); };
@@ -210,8 +210,8 @@ export function ManagementCockpit({ activeTab, onTabChange, isAdmin, ownRegions 
     [sourceQuarterRows],
   );
   const regions = useMemo(
-      () => dashboard.globalSummary.map((row) => row.region),
-      [dashboard.globalSummary],
+      () => isAdmin ? [...new Set(sourceQuarterRows.map((row) => row.region))] : ownRegions,
+      [isAdmin, ownRegions, sourceQuarterRows],
     ),
     owners = useMemo(
       () => cockpitSummary?.options.owners ?? [],
@@ -394,8 +394,8 @@ export function ManagementCockpit({ activeTab, onTabChange, isAdmin, ownRegions 
     a.click();
     URL.revokeObjectURL(a.href);
   };
-  if (summaryError) return <div className="cockpit" role="alert">全区域统计读取失败：{summaryError} <button type="button" onClick={() => setDataVersion((value) => value + 1)}>重试</button></div>;
-  if (!m || summaryLoading) return <div className="cockpit" role="status">正在读取全区域统计…</div>;
+  if (summaryError) return <div className="cockpit" role="alert">授权区域统计读取失败：{summaryError} <button type="button" onClick={() => setDataVersion((value) => value + 1)}>重试</button></div>;
+  if (!m || summaryLoading) return <div className="cockpit" role="status">正在读取授权区域统计…</div>;
   const metrics = [
     { name: "应对账总额", value: money(m.reconciliationTotal), list: rows, tone: "blue", icon: "¥", note: "客户账面金额总额" },
     { name: CUSTOMER_RATE_DETAIL_TITLE, value: `${m.rate.toFixed(1)}%`, list: rows, tone: "blue", icon: "◎", note: "已对清客户占比" },

@@ -22,14 +22,14 @@ test("dashboard KPI sources derive from their complete active filter collection"
   const admin = { accountType: "ADMIN_ACCOUNT", regionScope: { kind: "ALL" } };
   const base = { region: "全部", accountSet: "全部", owner: "全部", customer: "", cleared: "全部", follow: "全部" };
   assert.equal(canUseCockpitFilters(region, base), true);
-  assert.equal(canUseCockpitFilters(region, { ...base, region: "苏州" }), true);
+  assert.equal(canUseCockpitFilters(region, { ...base, region: "苏州" }), false);
   for (const change of [{ accountSet: "A" }, { owner: "李" }, { cleared: "已对清" }, { follow: "pending" }]) {
     assert.equal(canUseCockpitFilters(region, { ...base, ...change }), true);
     assert.equal(canUseCockpitFilters(region, { ...base, region: "南京", ...change }), true);
     assert.equal(canUseCockpitFilters(admin, { ...base, ...change }), true);
   }
-  assert.equal(canUseCockpitFilters(region, { ...base, region: "苏州", accountSet: "A", owner: "李" }), true);
-  assert.equal(canUseCockpitFilters(region, { ...base, customer: "客户" }), false);
+  assert.equal(canUseCockpitFilters(region, { ...base, region: "苏州", accountSet: "A", owner: "李" }), false);
+  assert.equal(canUseCockpitFilters(region, { ...base, customer: "客户" }), true);
   assert.equal(canUseCockpitFilters(region, { ...base, region: "苏州", customer: "客户" }), false);
   assert.equal(canUseCockpitFilters(region, { ...base, region: "南京", customer: "客户" }), true);
   assert.equal(typeof aggregateCockpit, "function");

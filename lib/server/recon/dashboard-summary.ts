@@ -29,7 +29,7 @@ export async function getRegionSummary(code: string): Promise<RegionSummary[]> {
   return withPostgresClient(async (client) => {
     const result = await client.query(`
       WITH rows AS (
-        SELECT r.id, c.region_id, r.reconciliation_status,
+        SELECT r.id, c.region_id, r.reconciliation_status, r.customer_book_amount,
                r.company_receivable AS receivable,
                r.reconciliation_difference AS difference,
                r.solution_date, r.manual_resolution_status,
@@ -41,7 +41,7 @@ export async function getRegionSummary(code: string): Promise<RegionSummary[]> {
       ), reply AS (
         SELECT DISTINCT reconciliation_id FROM recon.material_status
         WHERE deleted_at IS NULL AND material_type='对账函'
-          AND raw_value IN ('已盖章','已回函','已提供','是')
+          AND regexp_replace(raw_value,'[[:space:]]','','g')='已盖章'
       ), material AS (
         SELECT DISTINCT reconciliation_id FROM recon.material_status
         WHERE deleted_at IS NULL AND provided=true
@@ -81,7 +81,7 @@ export async function getRegionSummary(code: string): Promise<RegionSummary[]> {
         LEFT JOIN reply ON reply.reconciliation_id=r.id
         LEFT JOIN material ON material.reconciliation_id=r.id
       )
-      SELECT reg.name AS region, count(r.id)::int AS customer_count,
+      SELECT COALESCE(reg.name,'未填写') AS region, count(r.id)::int AS customer_count,
         count(r.id) FILTER (WHERE r.reconciliation_status='已对清')::int AS settled_count,
         count(r.id) FILTER (WHERE r.reconciliation_status='未对清')::int AS unsettled_count,
         count(r.id) FILTER (WHERE r.reconciliation_status='未对账')::int AS unreconciled_count,
@@ -97,12 +97,12 @@ export async function getRegionSummary(code: string): Promise<RegionSummary[]> {
         COALESCE(sum(r.returned_amount) FILTER (WHERE r.reconciliation_status IN ('已对清','未对清')),0)::text AS returned_amount,
         COALESCE(sum(r.instrument_amount) FILTER (WHERE r.reconciliation_status IN ('已对清','未对清')),0)::text AS instrument_amount,
         COALESCE(sum(r.other_amount) FILTER (WHERE r.reconciliation_status IN ('已对清','未对清')),0)::text AS other_amount,
-        count(r.id) FILTER (WHERE r.replied)::int AS effective_reply_count,
+        count(r.id) FILTER (WHERE r.replied AND r.customer_book_amount IS NOT NULL AND r.reconciliation_status IS DISTINCT FROM '未对账')::int AS effective_reply_count,
         count(r.id) FILTER (WHERE r.collected)::int AS material_collected_count,
         count(r.id) FILTER (WHERE r.overdue)::int AS overdue_customer_count,
         COALESCE(sum(abs(r.difference)) FILTER (WHERE r.overdue),0)::text AS overdue_amount
-      FROM recon.regions reg
-      LEFT JOIN facts r ON r.region_id=reg.id
+      FROM facts r
+      LEFT JOIN recon.regions reg ON r.region_id=reg.id
       GROUP BY reg.id,reg.name ORDER BY reg.name`, [code]);
     return result.rows.map((row: Record<string, unknown>) => ({
       region: String(row.region), customerCount: Number(row.customer_count),

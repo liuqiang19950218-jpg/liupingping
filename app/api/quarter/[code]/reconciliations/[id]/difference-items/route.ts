@@ -1,3 +1,4 @@
+import { requireReconciliationRead } from "../../../../../../../lib/server/auth/read-policy";
 import { readScope } from "../../../../../../../lib/server/auth/context";
 import { requireModuleRead } from "../../../../../../../lib/server/auth/guard";
 import { requireWriteAccess } from "../../../../../../../lib/server/auth/guard";
@@ -27,7 +28,9 @@ export async function GET(request: Request, context: RouteContext) {
     return Response.json({ error: "无效的季度或对账记录标识" }, { status: 400, headers: corsHeaders });
   }
   try {
-    const items = await getDifferenceItems(id, readScope(await requireModuleRead(request, "quarterly_detail"), "quarterly_detail"));
+    const auth = await requireModuleRead(request, "quarterly_detail");
+    await requireReconciliationRead(auth, code, id);
+    const items = await getDifferenceItems(id, readScope(auth, "quarterly_detail"));
     return Response.json({ quarter: code, reconciliationId: id, items }, { headers: corsHeaders });
   } catch (error) {
     return handleRouteError(error, corsHeaders);

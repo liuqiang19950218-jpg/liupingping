@@ -2,7 +2,7 @@ import { isIP } from "node:net";
 import { ApiError } from "../recon/errors";
 import { lockWriteSession, requireAdminContext } from "./write-policy";
 import { withPostgresClient, withPostgresTransaction } from "../../../db/postgres";
-import { ADMIN_ACCOUNT_ID, accountRegion, isRegionAccountId, type AccountType, type AuthContext } from "./context";
+import { ADMIN_ACCOUNT_ID, REGION_ACCOUNTS, accountRegion, isRegionAccountId, type AccountType, type AuthContext } from "./context";
 import { hashPassword, newOpaqueToken, tokenHash, verifyPassword } from "./password";
 
 const SESSION_HOURS = 12;
@@ -20,14 +20,14 @@ function context(row: Row): AuthContext {
 function normalizeAccountId(value: string) {
   const direct = value.trim().toUpperCase();
   if (direct === ADMIN_ACCOUNT_ID || isRegionAccountId(direct)) return direct;
-  const byName = [ADMIN_ACCOUNT_ID, ...["REGION_ANHUI","REGION_NANJING","REGION_NANTONG","REGION_SUZHOU","REGION_WUXI","REGION_BLOOD_STATION","REGION_LIANYUNGANG","REGION_SUQIAN","REGION_HUAIAN","REGION_YANGZHOU","REGION_CHANGZHOU","REGION_ZHENJIANG","REGION_TAIZHOU","REGION_XUZHOU"]].find((id) => (id === ADMIN_ACCOUNT_ID ? "管理员" : accountRegion(id)) === value.trim());
+  const byName = [ADMIN_ACCOUNT_ID, ...REGION_ACCOUNTS.map(([id]) => id)].find((id) => (id === ADMIN_ACCOUNT_ID ? "管理员" : accountRegion(id)) === value.trim());
   return byName ?? direct;
 }
 
 export async function loginAccount(rawAccountId: string, password: string, ip: string | null, userAgent: string | null) {
   const accountId = normalizeAccountId(rawAccountId);
   ip = ip && isIP(ip) ? ip : null;
-  if (accountId.length > 80 || password.length > 1024) return { ok: false as const, reason: "INVALID" as const };
+  if ((accountId !== ADMIN_ACCOUNT_ID && !isRegionAccountId(accountId)) || accountId.length > 80 || password.length > 1024) return { ok: false as const, reason: "INVALID" as const };
   return withPostgresTransaction(async (client) => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [accountId]);
     const blocked = await client.query(`SELECT count(*)::int AS count FROM recon.auth_login_attempts WHERE account_id=$1 AND succeeded=false AND attempted_at > now() - interval '${WINDOW_MINUTES} minutes'`, [accountId]);
@@ -55,7 +55,10 @@ export async function readAuthContext(cookieHeader: string | null): Promise<Auth
   if (!token || token.length > 256) return null;
   return withPostgresClient(async (client) => {
     const result = await client.query(`SELECT s.id::text AS session_id,a.account_id,a.account_name,a.account_type,a.region_name FROM recon.auth_sessions s JOIN recon.auth_accounts a ON a.account_id=s.account_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND a.active=true`, [tokenHash(token)]);
-    return result.rowCount ? context(result.rows[0] as Row) : null;
+    if (!result.rowCount) return null;
+    const row = result.rows[0] as Row;
+    if (row.account_id !== ADMIN_ACCOUNT_ID && !isRegionAccountId(String(row.account_id))) return null;
+    return context(row);
   });
 }
 

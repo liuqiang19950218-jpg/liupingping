@@ -97,7 +97,7 @@ export function AgingDetailDrawer({ bucket, detailLabel, onClose, onOpenReconcil
         <button className="modal-close" aria-label="关闭差额总表" onClick={onClose}>×</button>
       </header>
       <div className="aging-drawer-body">
-        <div className="aging-summary-strip" aria-label="全区域统计"><div><small>全区域统计金额</small><strong>{formatAmount(scopeSummary.globalAmount)}</strong></div><div><small>全区域统计客户数</small><strong>{scopeSummary.globalCustomerCount}</strong></div></div>
+        <div className="aging-summary-strip" aria-label="当前范围统计"><div><small>当前范围统计金额</small><strong>{formatAmount(scopeSummary.globalAmount)}</strong></div><div><small>当前范围统计客户数</small><strong>{scopeSummary.globalCustomerCount}</strong></div></div>
         <h3>{detailLabel}</h3>
         <div className="aging-summary-strip" aria-label={detailLabel}><div><small>可查看明细金额</small><strong>{formatAmount(scopeSummary.ownAmount)}</strong></div><div><small>可查看明细客户数</small><strong>{scopeSummary.ownCustomerCount}</strong></div></div>
         <div className="aging-summary-strip"><div><small>客户数</small><strong>{new Set(details.map((item) => `${item.accountSetId}__${item.customerId}`)).size}</strong></div><div><small>发票数</small><strong>{new Set(details.map((item) => item.invoiceId || `${item.accountSetId}__${item.customerId}__${item.invoiceNo}`)).size}</strong></div><div><small>差额总金额</small><strong className="aging-summary-money">{formatAmount(total)}</strong></div><div><small>平均账龄</small><strong>{average}天</strong></div>{earliest && <div className="aging-extra-summary"><small>最早发票</small><strong>{earliest.invoiceDate}</strong></div>}</div>

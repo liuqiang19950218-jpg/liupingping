@@ -1,0 +1,19 @@
+.q1-actions .dashboard-customer-link,
+.q1-special .dashboard-customer-link {
+  display: inline;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #1267f4;
+  font: inherit;
+  text-align: inherit;
+  white-space: inherit;
+  cursor: pointer;
+}
+.dashboard-customer-link:hover { text-decoration: underline; }
+.dashboard-customer-link:focus-visible { outline: 2px solid #1267f4; outline-offset: 2px; }

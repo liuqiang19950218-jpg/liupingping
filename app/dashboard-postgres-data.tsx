@@ -1,5 +1,6 @@
 "use client";
 import type { GlobalDisplay } from "../lib/dashboard-display";
+import type { DashboardCustomerLists } from "../lib/dashboard-customer-lists";
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { reconciliationApi, type RegionSummary, type MaterialStatus, type Quarter, type QuarterDifferenceItem, type QuarterFollowupItem, type ReadPurpose, type Reconciliation, type SpdDashboardData } from "../lib/api/reconciliation-api";
@@ -8,6 +9,9 @@ const SELECTED_QUARTER_KEY = "postgres-quarterly-reconciliation-selected-quarter
 
 export type DashboardQuarter = Quarter & { label: string };
 export type DashboardData = {
+  customerLists: DashboardCustomerLists | null;
+  customerListsLoading: boolean;
+  customerListsError: string | null;
   display: GlobalDisplay | null;
   displayLoading: boolean;
   displayError: string | null;
@@ -66,6 +70,20 @@ export function DashboardDataProvider({ children, purpose = "dashboard" }: { chi
   const [displayState, setDisplayState] = useState<(GlobalDisplay & { quarter: string }) | null>(null);
   const [displayLoading, setDisplayLoading] = useState(false);
   const [displayError, setDisplayError] = useState<string | null>(null);
+  const [customerListsState, setCustomerListsState] = useState<(DashboardCustomerLists & { quarter: string }) | null>(null);
+  const [customerListsLoading, setCustomerListsLoading] = useState(false);
+  const [customerListsError, setCustomerListsError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!quarterCode || purpose !== "dashboard") return;
+    const controller = new AbortController();
+    setCustomerListsLoading(true);
+    setCustomerListsError(null);
+    reconciliationApi.getDashboardCustomerLists(quarterCode, controller.signal)
+      .then((value) => { if (!controller.signal.aborted) setCustomerListsState(value); })
+      .catch((error: unknown) => { if (!controller.signal.aborted) { setCustomerListsState(null); setCustomerListsError(error instanceof Error ? error.message : "客户名单读取失败"); } })
+      .finally(() => { if (!controller.signal.aborted) setCustomerListsLoading(false); });
+    return () => controller.abort();
+  }, [quarterCode, revision, purpose]);
   useEffect(() => {
     if (!quarterCode || purpose !== "dashboard") return;
     const controller = new AbortController();
@@ -139,6 +157,9 @@ export function DashboardDataProvider({ children, purpose = "dashboard" }: { chi
       list.push(item); result.set(item.reconciliationId, list); return result;
     }, new Map<string, T[]>());
     return ({
+    customerLists: customerListsState?.quarter === quarterCode ? customerListsState : null,
+    customerListsLoading,
+    customerListsError,
     display: displayState?.quarter === quarterCode ? displayState : null,
     displayLoading,
     displayError,
@@ -162,7 +183,7 @@ export function DashboardDataProvider({ children, purpose = "dashboard" }: { chi
     },
     refresh: () => setRevision((current) => current + 1),
   });
-  }, [displayState, displayLoading, displayError, purpose, quarters, quarterCode, rows, differenceItems, followups, materialStatus, spdDashboard, globalSummary, loading, error]);
+  }, [customerListsState, customerListsLoading, customerListsError, displayState, displayLoading, displayError, purpose, quarters, quarterCode, rows, differenceItems, followups, materialStatus, spdDashboard, globalSummary, loading, error]);
 
   return <DashboardDataContext.Provider value={value}>{children}</DashboardDataContext.Provider>;
 }

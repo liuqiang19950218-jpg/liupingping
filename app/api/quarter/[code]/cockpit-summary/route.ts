@@ -1,3 +1,4 @@
+import { readScope, regionFilter } from "../../../../../lib/server/auth/context";
 import { cockpitAging } from "../../../../../lib/dashboard-display";
 import { withPostgresClient } from "../../../../../db/postgres";
 import { aggregateCockpit, canUseCockpitFilters } from "../../../../../lib/cockpit-global-aggregate.mjs";
@@ -15,7 +16,6 @@ import {
 
 export const runtime = "nodejs";
 const headers = { "cache-control": "no-store" };
-const all = { kind: "ALL" } as const;
 type Context = { params: Promise<{ code: string }> };
 type PostgresClient = Parameters<Parameters<typeof withPostgresClient>[0]>[0];
 
@@ -23,7 +23,8 @@ export async function GET(request: Request, context: Context) {
   const { code } = await context.params;
   if (!isValidQuarterCode(code)) return Response.json({ code: "INVALID_INPUT" }, { status: 400, headers });
   try {
-    const auth = await requireModuleRead(request, "global_reconciliation_dashboard");
+    const auth = await requireModuleRead(request, "management_cockpit");
+    const scope = readScope(auth, "management_cockpit");
     const query = new URL(request.url).searchParams;
     const filters = {
       region: query.get("region") ?? "全部",
@@ -42,18 +43,18 @@ export async function GET(request: Request, context: Context) {
       return Response.json({ code: "FORBIDDEN", error: "区域账号仅能对本区域使用细分筛选" }, { status: 403, headers });
     }
     if (!await getQuarter(code)) return Response.json({ code: "NOT_FOUND" }, { status: 404, headers });
-    // All customer rows are read only inside the server and are reduced before
-    // the response. Regional users' customer-name search is restricted to the
-    // actual regions in their session; arbitrary query parameters cannot change it.
+    // Every read uses the server session scope before aggregation. Arbitrary
+    // filter parameters cannot widen the cockpit to another region.
     const customerScope = auth.accountType === "ADMIN_ACCOUNT" ? null :
       auth.regionScope.kind === "SELECTED" ? [...auth.regionScope.regions] : [];
     const { reconciliations, differences, followups, materials, regionNames } = await readCockpitSnapshot(withPostgresClient, {
-      reconciliations: (client: PostgresClient) => getReconciliations(code, all, client),
-      differences: (client: PostgresClient) => getDifferenceItemsByQuarter(code, all, client),
-      followups: (client: PostgresClient) => getFollowupsByQuarter(code, all, client),
-      materials: (client: PostgresClient) => getMaterialStatusByQuarter(code, all, client),
+      reconciliations: (client: PostgresClient) => getReconciliations(code, scope, client),
+      differences: (client: PostgresClient) => getDifferenceItemsByQuarter(code, scope, client),
+      followups: (client: PostgresClient) => getFollowupsByQuarter(code, scope, client),
+      materials: (client: PostgresClient) => getMaterialStatusByQuarter(code, scope, client),
       regionNames: async (client: PostgresClient) => {
-        const result = await client.query("SELECT name FROM recon.regions ORDER BY name");
+        const filter = regionFilter(scope, "name", 1);
+        const result = await client.query(`SELECT name FROM recon.regions WHERE ${filter.sql} ORDER BY name`, filter.params);
         return result.rows.map((row: { name: string }) => String(row.name));
       },
     });
