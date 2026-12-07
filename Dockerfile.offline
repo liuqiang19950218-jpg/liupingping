@@ -1,12 +1,13 @@
-ARG BASE_IMAGE=quarterly-recon:current-v15
-FROM ${BASE_IMAGE}
+FROM node:22@sha256:01b8b70140312dbece7b4b0a802eee55558165fbc2086ca3fd4dce66a5401c38
 
 WORKDIR /app
 
-# 生产服务器无法稳定访问 Docker Hub 时，复用现有生产镜像中的
-# Node.js、npm 与 node_modules，仅覆盖源码并重新构建应用。
+# The old production-derived offline base contains private ledger JSON in its
+# layers. Build only with a separately verified npm cache; fail closed if absent.
+COPY package*.json ./
+RUN npm ci --offline
 COPY . .
-RUN test -f .release/source-manifest.json && npm run build
+RUN test ! -e public/ledger_keys.json && test ! -e public/ledger_invoice_lookup.json && test -f .release/source-manifest.json && npm run build
 
 ENV NODE_ENV=production
 ENV WRANGLER_LOG_PATH=.wrangler/wrangler.log

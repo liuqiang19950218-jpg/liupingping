@@ -111,7 +111,7 @@ export default function Home() {
         {view === "history" ? <><CurrentYearLinkedSummary/><section className="dashboard-management-layer"><Q1ActionPanel isAdmin={user.accountType === "ADMIN_ACCOUNT"} ownRegions={user.regionScope.kind === "SELECTED" ? user.regionScope.regions : []}/><Q1SpecialPanels isAdmin={user.accountType === "ADMIN_ACCOUNT"} ownRegions={user.regionScope.kind === "SELECTED" ? user.regionScope.regions : []}/></section><ReconciliationHistoryDashboard/></> : view === "current" ? <QuarterlyReconciliation/> : view === "import" ? <QuarterlyReconciliation mode="import"/> : view === "tracker" ? <UnresolvedFollowupDashboard isAdmin={user.accountType === "ADMIN_ACCOUNT"}/> : view === "problem" ? <ProblemDashboard onOpenFollowup={openTracker}/> : <ManagementCockpit activeTab={tab} onTabChange={setTab} isAdmin={user.accountType === "ADMIN_ACCOUNT"} ownRegions={user.regionScope.kind === "SELECTED" ? user.regionScope.regions : []}/>}
       </div>
     </section>
-    <nav className="mobile-bottom-nav" aria-label="业务导航">
+    <nav className="mobile-bottom-nav" aria-label="业务导航" style={{ gridTemplateColumns: `repeat(${canImport ? 6 : 5}, minmax(0, 1fr))` }}>
       <button type="button" className={view === "history" ? "selected" : ""} aria-label={T.history} onClick={() => setView("history")}><i>◈</i><span>看板</span></button>
       <button type="button" className={view === "current" ? "selected" : ""} aria-label={T.current} onClick={() => setView("current")}><i>≡</i><span>本季</span></button>
       <button type="button" className={view === "tracker" ? "selected" : ""} aria-label={T.tracker} onClick={() => openTracker()}><i>●</i><span>跟进</span></button>

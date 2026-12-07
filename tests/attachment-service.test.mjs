@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { File } from "node:buffer";
+import { createAttachmentStorage } from "../services/attachment-service/storage.mjs";
 import { createAttachmentService } from "../services/attachment-service/server.mjs";
 
 const token = "test-internal-token";
@@ -13,7 +14,8 @@ const webp = Buffer.from("RIFF\x00\x00\x00\x00WEBP", "binary");
 
 async function fixture(t) {
   const root = await mkdtemp(path.join(tmpdir(), "quarterly-attachments-"));
-  const server = createAttachmentService({ root, token });
+  const storage = createAttachmentStorage(root, { statfsImpl: async () => ({ blocks: 1000000, bsize: 4096, bavail: 900000 }) });
+  const server = createAttachmentService({ root, token, storage });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address();
   t.after(async () => {
@@ -34,7 +36,7 @@ async function upload(request, bytes, type) {
   return request("/internal/attachments", { method: "POST", body });
 }
 
-test("attachment service writes, reads, deletes, and reports health", async (t) => {
+test("attachment service writes, reads, refuses hard deletion, and reports health", async (t) => {
   const { baseUrl, request } = await fixture(t);
   const health = await fetch(`${baseUrl}/health`);
   assert.equal(health.status, 200);
@@ -55,8 +57,8 @@ test("attachment service writes, reads, deletes, and reports health", async (t) 
     assert.equal(read.status, 200);
     assert.equal(read.headers.get("content-type"), type);
     assert.deepEqual(Buffer.from(await read.arrayBuffer()), bytes);
-    assert.equal((await request(`/internal/attachments?key=${encodeURIComponent(result.key)}`, { method: "DELETE" })).status, 204);
-    assert.equal((await request(`/internal/attachments?key=${encodeURIComponent(result.key)}`)).status, 404);
+    assert.equal((await request(`/internal/attachments?key=${encodeURIComponent(result.key)}`, { method: "DELETE" })).status, 410);
+    assert.equal((await request(`/internal/attachments?key=${encodeURIComponent(result.key)}`)).status, 200);
   }
 });
 

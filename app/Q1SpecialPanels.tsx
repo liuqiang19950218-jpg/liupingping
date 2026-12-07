@@ -10,6 +10,7 @@ import "./q1-special-panels.css";
 import "./q1-special-panels-layout-overrides.css";
 import "./q1-special-drilldown.css";
 import "./q1-special-drilldown-tech.css";
+import "./q1-material-mobile-layout.css";
 
 const PHONE_LAYOUT_QUERY = "(max-width: 760px)";
 function subscribePhoneLayout(onStoreChange: () => void) {

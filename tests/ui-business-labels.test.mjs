@@ -30,7 +30,9 @@ test("all known business-code render points consume the shared display helpers",
   assert.match(cockpit, /formatFollowupStatusLabel\(row\.followStatus\)/);
   assert.match(cockpit, /formatDifferenceCategoryLabel\(invoice\.category\)/);
   assert.doesNotMatch(cockpit, /<td>\{invoice\.category\}<\/td>/);
-  assert.match(aging, /String\(invoice\.note \?\? ""\)\.trim\(\) \|\| formatDifferenceCategoryLabel\(invoice\.category\)/);
+  assert.match(aging, /differenceReason/);
+  const data = await readFile(new URL("../lib/difference-aging-data.ts", import.meta.url), "utf8");
+  assert.match(data, /String\(invoice\.note \?\? ""\)\.trim\(\) \|\| formatDifferenceCategoryLabel\(invoice\.category\)/);
 });
 
 test("status filters retain canonical code values while labels are Chinese", async () => {

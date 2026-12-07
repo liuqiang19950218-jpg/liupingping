@@ -19,3 +19,13 @@ secrets
 *.private.*
 deploy.production.config.psd1
 lib/build-version.generated.mjs
+
+# The reviewed empty template is part of the release manifest.
+!.env.example
+
+# Private one-time import inputs and generated build cache.
+/public/ledger_keys.json
+/public/ledger_invoice_lookup.json
+/.cache
+**/__pycache__
+**/*.pyc

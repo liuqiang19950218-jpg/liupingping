@@ -1,3 +1,5 @@
+> 2026-12-07现状说明：本文后续内容保留历史阶段证据。当前运行时和日常核对以 PostgreSQL 为权威，不再依赖 public JSON；最新工具、批次证明及安全首次导入见 [HISTORICAL_LEDGER_POSTGRES.md](HISTORICAL_LEDGER_POSTGRES.md)。旧文中的JSON运行时权威描述不适用于当前版本。
+
 # Legacy Ledger JSON → PostgreSQL Mapping
 
 说明两个旧核验 JSON 与 PostgreSQL ledger 运行时数据模型的映射、去重规则与插入条数。

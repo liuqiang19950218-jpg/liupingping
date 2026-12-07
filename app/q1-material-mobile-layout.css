@@ -1,0 +1,144 @@
+/* Restore the existing four-column phone overview without changing its data. */
+@media (max-width: 760px) {
+  .work-content .dashboard-management-layer > .q1-special.mobile-special-collection,
+  .work-content .dashboard-management-layer > .q1-special.mobile-special-collection .collection-dashboard,
+  .work-content .dashboard-management-layer > .q1-special.mobile-special-collection .overview-card {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    flex: none !important;
+  }
+
+  .work-content .dashboard-management-layer > .q1-special.mobile-special-collection .collection-dashboard {
+    display: block !important;
+  }
+
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-table-wrap {
+    flex: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    padding: 0 10px !important;
+    overflow: visible !important;
+  }
+
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-overview-table,
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-overview-table thead,
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-overview-table tbody {
+    display: block !important;
+    position: static !important;
+    box-sizing: border-box;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    clip: auto !important;
+    clip-path: none !important;
+    overflow: visible !important;
+  }
+
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-overview-table thead tr,
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-drill-row {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.25fr) minmax(0, .8fr) 42px !important;
+    align-items: center;
+    gap: 4px;
+    box-sizing: border-box;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 64px !important;
+    margin: 0 !important;
+    padding: 10px 2px !important;
+    border: 0 !important;
+    border-bottom: 1px solid #e8edf5 !important;
+    border-radius: 0 !important;
+  }
+
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-overview-table thead tr {
+    min-height: 40px !important;
+  }
+
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-overview-table th,
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-overview-table td {
+    display: block !important;
+    box-sizing: border-box;
+    width: auto !important;
+    min-width: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    font-size: 12px !important;
+    line-height: 1.5 !important;
+  }
+
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-overview-table td::before {
+    display: none !important;
+    content: none !important;
+  }
+
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-overview-table th:nth-child(4),
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-drill-row > .collection-follow {
+    display: none !important;
+  }
+
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-material-icon {
+    display: none !important;
+  }
+
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-material-name {
+    display: block !important;
+    font-size: 12px !important;
+    line-height: 1.5 !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-numeric,
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-rate {
+    white-space: nowrap !important;
+    text-align: center !important;
+  }
+
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-mobile-follow-toggle button {
+    width: 100%;
+    min-height: 44px;
+    padding: 0;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-follow-detail-row,
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-follow-detail-row > td {
+    display: block !important;
+    box-sizing: border-box;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 10px 2px !important;
+    border: 0 !important;
+  }
+
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-follow-detail {
+    width: 100%;
+    box-sizing: border-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .work-content .dashboard-management-layer > .q1-special .overview-card .collection-drill-row.mobile-collapsed-row,
+  .work-content .dashboard-management-layer > .q1-special .overview-card .mobile-collapsed-row + .collection-follow-detail-row {
+    display: none !important;
+  }
+
+  .work-content .dashboard-management-layer > .q1-special .overview-card > .mobile-expand-button {
+    position: static;
+    flex: none;
+    box-sizing: border-box;
+    width: calc(100% - 20px) !important;
+    min-width: 0;
+    margin: 0 10px 10px !important;
+  }
+}

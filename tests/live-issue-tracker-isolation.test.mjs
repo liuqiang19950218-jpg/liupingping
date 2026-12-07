@@ -32,7 +32,7 @@ test("UnresolvedFollowupDashboard keeps PostgreSQL provider and API writes witho
   const source = await read("app/UnresolvedFollowupDashboard.tsx");
 
   assert.match(source, /import\s+\{\s*useDashboardData\s*\}\s+from\s+["']\.\/dashboard-postgres-data["']/);
-  assert.match(source, /const\s+\{\s*quarter,\s*reconciliationById,\s*followups,\s*refresh\s*\}\s*=\s*useDashboardData\(\)/);
+  assert.match(source, /const\s+\{\s*quarter,\s*reconciliationById,\s*followups,\s*globalSummary,\s*refresh\s*\}\s*=\s*useDashboardData\(\)/);
   for (const write of ["createFollowup", "createFollowupEvent", "updateFollowup", "patch"]) {
     assert.match(source, new RegExp(`reconciliationApi\\.${write}\\(`));
   }

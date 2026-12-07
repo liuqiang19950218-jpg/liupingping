@@ -31,7 +31,8 @@ test("material collection keeps independent SPD data separate and enables its ex
   assert.doesNotMatch(render, /if \(material\.kind !== "spd" && material\.kind !== "stock"\)/);
   assert.match(panel, /const sourceSheet = fromSpd \? spdSheet : sheet/);
   assert.match(panel, /const aliases = fromSpd \? spdFieldAliases\(material\) : material\.aliases/);
-  assert.match(panel, /isSpdCollected\(materialCell\(row, headers, aliases\)\)/);
+  assert.match(panel, /const sourceStatus = materialCell\(row, headers, aliases\)/);
+  assert.match(panel, /isSpdCollected\(sourceStatus\)/);
 });
 
 test("SPD drilldowns use only independent SPD columns while ordinary material drilldowns retain reconciliation columns", () => {

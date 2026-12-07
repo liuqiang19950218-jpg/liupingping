@@ -60,10 +60,16 @@ test("affected dashboard modules contain no old 对清 equality comparison", asy
   const source = await Promise.all(files.map((file) => readFile(new URL(`../app/${file}`, import.meta.url), "utf8")));
   assert.equal(source.some((text) => /(?:===|!==)\s*["']对清["']/.test(text)), false);
 });
-test("every realtime dashboard module imports the shared rule", async () => {
+test("realtime dashboards use the shared rule directly or through server projections", async () => {
   // ReconciliationHistoryDashboard is intentionally excluded: it only renders
   // sealed historical snapshots and must not read live reconciliation status.
-  const files = ["Q1ActionPanel.tsx", "DashboardOverview.tsx", "CurrentYearLinkedSummary.tsx", "ManagementCockpit.tsx", "cockpit-data.ts"];
+  const files = ["DashboardOverview.tsx", "ManagementCockpit.tsx", "cockpit-data.ts"];
   const source = await Promise.all(files.map((file) => readFile(new URL(`../app/${file}`, import.meta.url), "utf8")));
   assert.equal(source.every((text) => text.includes("reconciliation-settlement-status")), true);
+  for (const file of ["Q1ActionPanel.tsx", "CurrentYearLinkedSummary.tsx"]) {
+    const projected = await readFile(new URL(`../app/${file}`, import.meta.url), "utf8");
+    assert.match(projected, /useDashboardData\(\)/);
+    assert.match(projected, /customerLists|display/);
+    assert.doesNotMatch(projected, /quarter-storage/);
+  }
 });
