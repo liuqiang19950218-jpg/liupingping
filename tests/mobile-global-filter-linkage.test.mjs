@@ -131,6 +131,7 @@ test("mobile filters are interactive while desktop shows seven and phones show s
     await waitFor(desktop.page, "document.querySelector('.side-nav') && !document.querySelector('.app-shell-loading')", "hydrated desktop shell");
     await click(desktop.page, ".side-nav button", "问题解决看板");
     await waitFor(desktop.page, "document.querySelectorAll('.pd-kpi').length === 7", "seven desktop problem KPIs");
+    await waitFor(desktop.page, "[...document.querySelectorAll('.pd-kpi')].some((card) => card.textContent.includes('需领导介入'))", "desktop leadership KPI label");
     for (const width of [1280, 1366, 1440]) {
       await desktop.page.setViewportSize({ width, height: 900 });
       const layout = await desktop.page.evaluate(() => { const cards = [...document.querySelectorAll(".pd-kpi")]; const leader = cards.find((item) => item.textContent.includes("需领导介入")); return { visible: cards.filter((item) => getComputedStyle(item).display !== "none").length, leaderDisplay: getComputedStyle(leader).display }; });
