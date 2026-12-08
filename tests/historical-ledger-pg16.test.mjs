@@ -37,6 +37,7 @@ test('PG16 actual historical resolve/verify and exact current-quarter isolation'
     const identity = await client.query("SELECT current_setting('server_version_num')::int AS version");
     assert.ok(identity.rows[0].version >= 160000 && identity.rows[0].version < 170000);
     await client.query('BEGIN');
+    await client.query("SELECT set_config('recon.actor_account_id','ADMIN',true)");
     const { verifyLedgerInvoice, resolveLedgerInvoices } = await import('../lib/server/ledger/ledger.ts');
     const quarters = await client.query("INSERT INTO recon.quarters(code,year,quarter,cutoff_date) VALUES ('2098-Q1',2098,1,'2098-03-31'),('2098-Q2',2098,2,'2098-06-30') RETURNING id,code");
     const historical = await client.query("SELECT e.invoice_no_normalized AS invoice, e.invoice_date::text AS day, e.invoice_amount::text AS amount FROM recon.ledger_verification_entries e JOIN recon.ledger_datasets d ON d.id=e.dataset_id WHERE d.dataset_type='HISTORICAL_BASE' AND d.is_active LIMIT 1");

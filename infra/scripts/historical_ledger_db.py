@@ -93,9 +93,7 @@ def load_first_import(keys_file, lookup_file):
     return a, b, manifest
 
 
-def connect_target(expected_database, write=False, env_name="LEDGER_DATABASE_URL"):
-    import psycopg
-    from psycopg.rows import dict_row
+def connect_target(expected_database, write=False, env_name="LEDGER_DATABASE_URL", actor_account_id=None):
     dsn = os.environ.get(env_name, "")
     if not dsn:
         raise LedgerSafetyError("DATABASE_NOT_CONFIGURED")
@@ -108,12 +106,23 @@ def connect_target(expected_database, write=False, env_name="LEDGER_DATABASE_URL
                   or parsed.port == 5432
                   or not re.fullmatch(r"quarterly_recon_ledger_test_[a-z0-9_]+", expected_database)):
         raise LedgerSafetyError("WRITES_REQUIRE_ISOLATED_LOOPBACK_TEST_TARGET")
+    # The only supported offline writer is the shared administrator account.
+    # Never infer an individual operator from the database login or a session.
+    if write and actor_account_id != "ADMIN":
+        raise LedgerSafetyError("EXPLICIT_ADMIN_ACTOR_REQUIRED")
+    if not write and actor_account_id is not None:
+        raise LedgerSafetyError("ACTOR_REQUIRES_WRITE_TRANSACTION")
+    import psycopg
+    from psycopg.rows import dict_row
     conn = psycopg.connect(dsn, connect_timeout=5, row_factory=dict_row, autocommit=True)
     try:
         conn.execute("BEGIN ISOLATION LEVEL READ COMMITTED READ WRITE" if write else "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
         identity = conn.execute("SELECT current_database() AS database, current_setting('server_version_num')::int AS version").fetchone()
         if identity["database"] != expected_database or not 160000 <= identity["version"] < 170000:
             raise LedgerSafetyError("EXPECTED_POSTGRESQL16_DATABASE_REQUIRED")
+        if write:
+            # The third argument makes this LOCAL to the open transaction.
+            conn.execute("SELECT set_config('recon.actor_account_id', %s, true)", (actor_account_id,))
         return conn
     except Exception:
         conn.close()

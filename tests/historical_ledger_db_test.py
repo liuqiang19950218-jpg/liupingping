@@ -12,6 +12,19 @@ from historical_ledger_db import (LedgerSafetyError, audit, connect_target, dige
 
 
 class CanonicalInputTests(unittest.TestCase):
+    def test_write_requires_explicit_shared_admin_actor_before_connect(self):
+        original = os.environ.get('LEDGER_DATABASE_URL')
+        os.environ['LEDGER_DATABASE_URL'] = 'postgresql://unused@127.0.0.1:15437/quarterly_recon_ledger_test_actor'
+        try:
+            for actor in (None, '', 'REGION_SUZHOU', 'operator'):
+                with self.subTest(actor=actor), self.assertRaisesRegex(LedgerSafetyError, 'EXPLICIT_ADMIN_ACTOR_REQUIRED'):
+                    connect_target('quarterly_recon_ledger_test_actor', write=True, actor_account_id=actor)
+        finally:
+            if original is None:
+                os.environ.pop('LEDGER_DATABASE_URL', None)
+            else:
+                os.environ['LEDGER_DATABASE_URL'] = original
+
     def test_exact_cents_dates_and_negative_zero(self):
         self.assertEqual(key('000123', '20200229', '-0.00'), '000123|20200229|0.00')
         self.assertRaises(LedgerSafetyError, key, 'x', '20200101', '1.001')
@@ -32,7 +45,7 @@ class CanonicalInputTests(unittest.TestCase):
 @unittest.skipUnless(os.environ.get('LEDGER_SYNTHETIC_DATABASE'), 'SKIP: explicit isolated PG16 fixture required')
 class ActualDatabaseTests(unittest.TestCase):
     def setUp(self):
-        self.conn = connect_target(os.environ['LEDGER_SYNTHETIC_DATABASE'],write=True)
+        self.conn = connect_target(os.environ['LEDGER_SYNTHETIC_DATABASE'],write=True,actor_account_id='ADMIN')
         self.a = {'A|20200101|-12.34','000123|20200229|0.00'}
         self.b = {'B|20200102|15.01','000123|20200229|0.00'}
         self.m = dict(format='canonical-json-v1',anomalies={},path_a_count=2,path_b_count=2,
@@ -53,6 +66,39 @@ class ActualDatabaseTests(unittest.TestCase):
         row = self.conn.execute("SELECT source_payload FROM recon.ledger_verification_entries WHERE source_row_key=%s",('A|20200101|-12.34',)).fetchone()
         self.assertEqual(row['source_payload'],{'operator_review':'preserve'})
         self.assertEqual(audit(self.conn)['status'],'PASS')
+
+    def test_import_audits_dataset_update_and_entries_with_shared_admin_actor(self):
+        audit_before = self.conn.execute("SELECT count(*) AS n FROM recon.auth_audit_logs").fetchone()['n']
+        imported = import_once(self.conn,self.a,self.b,self.m,'actor-audit')
+        dataset_id = imported['dataset_id']
+        rows = self.conn.execute("""SELECT action, actor_account_id, details->>'resource' AS resource,
+            details->>'resource_id' AS resource_id FROM recon.auth_audit_logs
+            WHERE details->>'resource' IN ('ledger_datasets','ledger_verification_entries')
+            ORDER BY id""").fetchall()
+        self.assertEqual(len(rows),5)  # dataset INSERT + UPDATE and three entry INSERTs
+        self.assertTrue(all(row['actor_account_id']=='ADMIN' for row in rows))
+        self.assertEqual([(r['action'],r['resource']) for r in rows if r['resource']=='ledger_datasets'],
+                         [('BUSINESS_INSERT','ledger_datasets'),('BUSINESS_UPDATE','ledger_datasets')])
+        self.assertTrue(all(r['resource_id']==dataset_id for r in rows if r['resource']=='ledger_datasets'))
+        self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM recon.ledger_import_source_keys").fetchone()['n'],4)
+        self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM recon.ledger_import_batches").fetchone()['n'],1)
+        replay = import_once(self.conn,self.a,self.b,self.m,'actor-audit')
+        self.assertEqual(replay['action'],'ALREADY_IMPORTED_NO_WRITE')
+        self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM recon.auth_audit_logs").fetchone()['n']-audit_before,5)
+
+    def test_missing_actor_fails_and_rollback_clears_business_and_audit(self):
+        audit_before = self.conn.execute("SELECT count(*) AS n FROM recon.auth_audit_logs").fetchone()['n']
+        self.conn.execute("SELECT set_config('recon.actor_account_id','',true)")
+        with self.assertRaisesRegex(Exception, 'Trusted actor|authenticated transaction'):
+            import_once(self.conn,self.a,self.b,self.m,'missing-actor')
+        self.conn.rollback()
+        for table in ('ledger_datasets','ledger_verification_entries','ledger_import_batches',
+                      'ledger_import_source_keys'):
+            self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM recon.'+table).fetchone()['n'],0)
+        self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM recon.auth_audit_logs").fetchone()['n'],audit_before)
+        # A transaction-local actor must not survive rollback or connection reuse.
+        with self.assertRaisesRegex(Exception, 'Trusted actor|authenticated transaction'):
+            self.conn.execute("INSERT INTO recon.ledger_datasets(dataset_type,version,is_active,source_sha256,row_count) VALUES ('HISTORICAL_BASE',1,true,%s,0)",('a'*64,))
 
     def test_changed_amount_is_detected_without_source_files(self):
         import_once(self.conn,self.a,self.b,self.m,'synthetic-v1')
