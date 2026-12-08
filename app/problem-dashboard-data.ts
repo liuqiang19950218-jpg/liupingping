@@ -7,6 +7,7 @@ export type ReconciliationIssue = {
   quarter: string;
   region: string;
   owner: string;
+  customer: string;
   difference: number;
   cause: string;
   solution: string;
@@ -16,6 +17,9 @@ export type ReconciliationIssue = {
   riskLevel: string;
   overdueDays: number;
   financeAttention?: string;
+  latestFollowUpAt?: string;
+  updatedAt?: string;
+  resolved?: boolean;
 };
 
 export const formatMoney = (value: number, unit: "元" | "万元" = "元") =>

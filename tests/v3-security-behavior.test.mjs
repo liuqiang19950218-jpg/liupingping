@@ -16,7 +16,7 @@ const id = "22222222-2222-4222-8222-222222222222";
 const childId = "33333333-3333-4333-8333-333333333333";
 
 function fixture(options = {}) {
-  const state = { active: true, session: true, region: "苏州", creator: regional.accountId, deleted: false, audit: [], writes: [], actor: regional, ...options };
+  const state = { active: true, session: true, region: "苏州", creator: regional.accountId, source: "region_account_manual", deleted: false, audit: [], writes: [], actor: regional, ...options };
   const calls = [];
   const row = (rows) => ({ rows, rowCount: rows.length });
   const client = { async query(sql, params = []) {
@@ -27,7 +27,7 @@ function fixture(options = {}) {
     if (sql.includes("FROM recon.auth_sessions")) return row(state.session ? [{ id: state.actor.sessionId }] : []);
     if (sql.startsWith("SELECT set_config")) return row([]);
     if (sql.includes("reg.name AS region")) return row([{ region: state.region }]);
-    if (sql.includes("SELECT to_jsonb(t)")) return row(state.deleted ? [] : [{ snapshot: { id: childId, created_by_account_id: state.creator, attachment_keys: ["retained-image"], original: "recover-me" } }]);
+    if (sql.includes("SELECT to_jsonb(t)")) return row(state.deleted ? [] : [{ snapshot: { id: childId, created_by_account_id: state.creator, data_source: state.source, attachment_keys: ["retained-image"], original: "recover-me" } }]);
     if (sql.includes("SELECT d.id")) return row(state.deleted ? [] : [{ id: childId, reconciliation_id: id, quarter_code: "2026-Q1", category: "other_without_invoice" }]);
     if (sql.includes("SELECT r.id, r.quarter_id")) return row([{ id, quarter_id: id, quarter_code: "2026-Q1", company_receivable: "100.00" }]);
     if (sql.startsWith("INSERT INTO recon.auth_audit_logs")) {
@@ -108,14 +108,23 @@ test("soft deletion retains data and commits full preimage audit with session ac
   assert.equal(f.calls.at(-1).sql,"COMMIT");
 });
 
-test("regional account cannot delete imported/unknown/other-account records; admin can", async () => {
-  for(const creator of [null,"ADMIN","REGION_NANJING"]) {
+test("regional account cannot delete other-account records; admin can delete regional manual records", async () => {
+  for(const creator of [null,"REGION_NANJING"]) {
     const f=fixture({creator});
     await assert.rejects(f.load("lib/server/recon/write.ts").deleteDifferenceItem(regional,"2026-Q1",id,childId),e=>e.status===403);
     assert.equal(f.state.deleted,false);
     const a=fixture({creator,actor:admin,region:"南京"});
     await a.load("lib/server/recon/write.ts").deleteDifferenceItem(admin,"2026-Q1",id,childId);
     assert.equal(a.state.deleted,true);
+  }
+});
+test("administrator and imported records cannot be deleted by any account", async () => {
+  for (const [creator, source] of [["ADMIN","admin_manual"],["REGION_SUZHOU","administrator_upload"],[null,"historical_unknown"]]) {
+    for (const actor of [regional, admin]) {
+      const f=fixture({creator,source,actor});
+      await assert.rejects(f.load("lib/server/recon/write.ts").deleteDifferenceItem(actor,"2026-Q1",id,childId),e=>e.status===403);
+      assert.equal(f.state.deleted,false);
+    }
   }
 });
 

@@ -36,7 +36,9 @@ export function canEditRegion(context: AuthContext, region: string | null): bool
   return context.accountType === "ADMIN_ACCOUNT" || (context.regionScope.kind === "SELECTED" && region !== null && context.regionScope.regions.includes(region));
 }
 
-export function canDeleteRecord(context: AuthContext, region: string | null, createdByAccountId: string | null): boolean {
+export function canDeleteRecord(context: AuthContext, region: string | null, createdByAccountId: string | null, dataSource?: string): boolean {
+  if (createdByAccountId === ADMIN_ACCOUNT_ID) return false;
+  if (dataSource !== undefined && dataSource !== "region_account_manual" && dataSource !== "employee_manual") return false;
   return context.accountType === "ADMIN_ACCOUNT" || (canEditRegion(context, region) && createdByAccountId === context.accountId);
 }
 

@@ -1,0 +1,74 @@
+{
+  "status": "CANDIDATE_NOT_APPROVED",
+  "scope": "full source migration chain; 012 is a separate v3-test-only candidate; 016 is a historical 8011 candidate absent from this source tree",
+  "migrations": [
+    {
+      "version": "001_foundation",
+      "sha256": "45AAE69BB2D129785E241C20DB2376ABE57D7FDED911557EAE4A2450292E4A73"
+    },
+    {
+      "version": "002_runtime_access",
+      "sha256": "A0F8295E8A75F747AC66169D45CF3895B7C052539F27AFA7C5183BDF4C81D205"
+    },
+    {
+      "version": "003_reconciliation_source_row_identity",
+      "sha256": "6385A72A7634462B9CC101B2F7E3F371A35E9EFEDD94764C6F4349139947D08F"
+    },
+    {
+      "version": "004_reconciliation_owner_name",
+      "sha256": "3F35255B1511A73EFF094ACED4C66263B0C8D0B3FFDA9D1057464F83C00A1788"
+    },
+    {
+      "version": "005_spd_dashboard_dataset",
+      "sha256": "BDDA68F025EF5A004F93C4F64E673B34629FED202933F353DFF50C4240A6E5AC"
+    },
+    {
+      "version": "006_ledger_verification_runtime",
+      "sha256": "812628781AFCC7AD09B8CA0CBB646DDB43A9948B25BE086A3DE12463F33520BC"
+    },
+    {
+      "version": "007_remaining_business_imports",
+      "sha256": "78CD0AE642AB9487A8B5CECB7123058B8B7B4B7D2C1CC293287AD75390FDEC00"
+    },
+    {
+      "version": "008_manual_resolution_status",
+      "sha256": "5C26B169CC9B1EEC6EA2B6F6A9D2104631A5D31F32B76C677D616A57CD30D420"
+    },
+    {
+      "version": "009_historical_settlement_snapshots",
+      "sha256": "C3D0B23619722805545DB4AFE46963C70958C7AA005CF0F6D2DDD86532A9F165"
+    },
+    {
+      "version": "010_independent_account_authorization",
+      "sha256": "F67E1706F7C8571D59359D5590D73F0C24C2ED505544C75491B0A5EC5E3BA180"
+    },
+    {
+      "version": "011_account_write_safety",
+      "sha256": "389DA97CA8B4A804FD90598CA133DBE709B71E1B1EA2D99630D15B2C6B591DA8"
+    },
+    {
+      "version": "013_import_authorization",
+      "sha256": "43F45F59EC93BAE8266551198B6D167DEF6639DCC9513A07073B07D2F3A13DE7"
+    },
+    {
+      "version": "014_complete_business_audit",
+      "sha256": "767AE0D5AE64CDA86DBCBE5DE7BF253E6CE7D27B0DC343AB695651E9F1FB3E50"
+    },
+    {
+      "version": "015_r44_yancheng_account",
+      "sha256": "9A61F836B67D3B891F70F7C3168EAC1FE6EC541A3BC8836D7006976F01671717"
+    },
+    {
+      "version": "017_historical_ledger_import_audit",
+      "sha256": "C4ACF79FF54AF05DDC5A1DF440B9322555CE0133075391A1BCD77C454D3F9678"
+    },
+    {
+      "version": "018_runtime_least_privilege",
+      "sha256": "B4FEDDF69CC31DC32E3EFCE476E02BC03D52161981968826C7EA7C547991A4EC"
+    },
+    {
+      "version": "019_complete_audit_coverage",
+      "sha256": "C76EEE670EFC069010CC6197AD50D98995716750CF4B65DB12EC6EE40564AF29"
+    }
+  ]
+}

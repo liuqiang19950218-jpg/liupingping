@@ -52,7 +52,7 @@ type SpdImportRow = {
   spdConfirmation: string | null;
   spdInventoryConfirmation: string | null;
   remark: string | null;
-  sourcePayload: unknown[];
+  sourcePayload: { source_row_index: number; row: unknown[] };
 };
 
 function parseRows(headers: string[], rows: unknown[][]): SpdImportRow[] {

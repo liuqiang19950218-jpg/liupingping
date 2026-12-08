@@ -223,7 +223,7 @@ const summaryValuesFromDifferenceItems = (items: Array<Pick<DifferenceItem, "cat
   const amounts: Record<DifferenceType, number> = { transit: 0, returned: 0, lost: 0, instrument: 0, otherInvoice: 0, other: 0 };
   const notes: string[] = [];
   items.forEach((item) => {
-    const category = toFormDifferenceCategory(item.category);
+    const category = toFormDifferenceCategory(item.category) as DifferenceType;
     amounts[category] += num(item.differenceAmount);
     if (item.differenceDescription) notes.push(`${summaryLabel[category]}：${item.differenceDescription}`);
   });
@@ -623,8 +623,9 @@ async function readLedgerSourceFiles(files: File[]) {
               "\u6458\u8981",
             ]) >= 0,
         );
+      if (!headerRow) continue;
       const start = rows.indexOf(headerRow) + 1;
-      if (headerRow && rows.slice(start).some((row) => row.some((value) => String(value ?? "").trim())))
+      if (rows.slice(start).some((row) => row.some((value) => String(value ?? "").trim())))
         sourceFiles.push({ sourceFileName: workbook.SheetNames.length > 1 ? `${file.name}#${sheetName}` : file.name, headers: headerRow.map(String), rows: rows.slice(start).filter((row) => row.some((value) => String(value ?? "").trim())) });
     }
   }
@@ -2127,7 +2128,7 @@ export function QuarterlyReconciliation({
                 const status = clearedIndex >= 0 ? String(row[clearedIndex] ?? "") : "";
                 return <article className="mobile-reconciliation-card" key={id}>
                   <div className="mobile-reconciliation-card-head">
-                    <span className="mobile-row-number">{row[0] || "—"}</span>
+                     <span className="mobile-row-number">{String(row[0] ?? "—")}</span>
                     <div><h3>{String(row[customerIndex] ?? T.customerFallback)}</h3><span className="mobile-region-tag">{String(row[regionIndex] ?? "—")}</span></div>
                     {status && <span className={`status-badge ${clearedBadgeClass(status)}`}>{status}</span>}
                   </div>

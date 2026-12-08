@@ -64,7 +64,7 @@ export async function softDelete(
   const result = await client.query(`SELECT to_jsonb(t) AS snapshot FROM recon.${table} t WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, [id]);
   if (!result.rowCount) throw new ApiError(404, "NOT_FOUND", "记录不存在或已删除");
   const snapshot = result.rows[0].snapshot;
-  if (!canDeleteRecord(auth, region, snapshot.created_by_account_id))
+  if (!canDeleteRecord(auth, region, snapshot.created_by_account_id, snapshot.data_source))
     throw new ApiError(403, "FORBIDDEN", "只能删除本区域且由本账号创建的数据");
   // Child events and attachment references remain stored; snapshot contains the
   // parent preimage and all events, so the deletion is recoverable.

@@ -226,6 +226,7 @@ export function filterFollowupTrackerItems(items: Item[], filters: Record<string
       quarter: item.quarter,
       region: item.region,
       owner: item.owner,
+      customer: item.customer,
       difference: item.amount,
       cause: item.firstSolution,
       solution: item.firstSolution,

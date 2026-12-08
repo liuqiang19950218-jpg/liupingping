@@ -77,7 +77,7 @@ async function main() {
   assert.equal(importResult.quarter, "2026-Q3");
   assert.equal(importResult.datasetType, "CURRENT_YEAR_QUARTER");
   assert.equal(importResult.version, 1);
-  assert.ok(importResult.insertedRows >= 7, "Q3 should have 7+ distinct keys");
+  assert.ok(typeof importResult.insertedRows === "number" && importResult.insertedRows >= 7, "Q3 should have 7+ distinct keys");
   // inserted rows: file1: 5 distinct (dup removed, LZ, WS, MULTI date1) + file2: 2 distinct (MULTI date2, UNIQUE) + historical overlap
   // = 5 + 2 + 1 = 8 (dup canonical key collapsed to 1). Actually file1 has: 000001(dup->1), 000002, LZ, WS, MULTI-07-09 = 5; file2: MULTI-08-01, UNIQUE, 000013-2011 = 3; total 8.
   assert.equal(importResult.insertedRows, 8);

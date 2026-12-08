@@ -46,7 +46,8 @@ async function matchingSources(client: SqlClient, target: Target): Promise<Sourc
      ORDER BY r.source_row_key NULLS LAST, r.created_at ASC, r.id ASC`,
     [target.previousQuarter, target.customer],
   );
-  const candidates = result.rows.map((row) => ({ id: String(row.id), sequence: row.sequence ?? null, region: row.region ?? null, timepoint: row.timepoint ?? null, companyReceivable: row.company_receivable ?? null, customerBookAmount: row.customer_book_amount ?? null, accountSet: String(row.account_set) }));
+  const optionalText = (value: unknown) => value == null ? null : String(value);
+  const candidates = result.rows.map((row) => ({ id: String(row.id), sequence: optionalText(row.sequence), region: optionalText(row.region), timepoint: optionalText(row.timepoint), companyReceivable: optionalText(row.company_receivable), customerBookAmount: optionalText(row.customer_book_amount), accountSet: String(row.account_set) }));
   const exact = candidates.filter((candidate) => candidate.accountSet === target.accountSet);
   if (exact.length) return exact.map((candidate) => ({ ...candidate, matchMode: "EXACT_ACCOUNT_SET" }));
   return candidates.flatMap((candidate) => crossQuarterAccountSetMatchMode(target.accountSet, candidate.accountSet) === "EQUIVALENT_ACCOUNT_SET"
