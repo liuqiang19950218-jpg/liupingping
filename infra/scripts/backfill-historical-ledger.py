@@ -13,6 +13,7 @@ def main():
     parser.add_argument("--database-url-env", default="LEDGER_DATABASE_URL")
     parser.add_argument("--first-import", action="store_true")
     parser.add_argument("--approved-isolated-write", action="store_true")
+    parser.add_argument("--actor-account-id", help="required shared ADMIN account for isolated writes")
     parser.add_argument("--keys-file")
     parser.add_argument("--lookup-file")
     parser.add_argument("--expected-union-sha256")
@@ -28,9 +29,14 @@ def main():
         a,b,manifest = load_first_import(args.keys_file,args.lookup_file)
         if manifest["union_sha256"] != args.expected_union_sha256:
             raise LedgerSafetyError("EXPECTED_SOURCE_DIGEST_MISMATCH")
+        if args.actor_account_id != "ADMIN":
+            raise LedgerSafetyError("EXPLICIT_ADMIN_ACTOR_REQUIRED")
     elif any([args.keys_file,args.lookup_file,args.approved_isolated_write,args.repair_missing,args.dataset_id,args.import_version,args.expected_union_sha256]):
         raise LedgerSafetyError("IMPORT_OPTIONS_REQUIRE_FIRST_IMPORT")
-    conn = connect_target(args.expect_database,args.first_import,args.database_url_env)
+    elif args.actor_account_id is not None:
+        raise LedgerSafetyError("ACTOR_REQUIRES_FIRST_IMPORT")
+    conn = connect_target(args.expect_database,args.first_import,args.database_url_env,
+                          actor_account_id=args.actor_account_id)
     try:
         result = import_once(conn,a,b,manifest,args.import_version,args.dataset_id,args.repair_missing) if args.first_import else audit(conn)
         if args.first_import:

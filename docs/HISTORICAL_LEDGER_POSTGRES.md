@@ -32,7 +32,7 @@ python infra/scripts/backfill-historical-ledger.py --expect-database <explicit-d
 导入写保护只允许 127.0.0.1、非5432高位端口、数据库名 `quarterly_recon_ledger_test_[a-z0-9_]+`，并校验实际服务是PG16。此版本**不能用于正式导入**；生产迁移需单独授权和审阅，不得绕过目标校验。
 
 ```sh
-python infra/scripts/backfill-historical-ledger.py --expect-database quarterly_recon_ledger_test_example --first-import --approved-isolated-write --keys-file <controlled-source-path> --lookup-file <controlled-source-path> --expected-union-sha256 <reviewed-business-union-sha> --import-version <unique-reviewed-version>
+python infra/scripts/backfill-historical-ledger.py --expect-database quarterly_recon_ledger_test_example --first-import --approved-isolated-write --actor-account-id ADMIN --keys-file <controlled-source-path> --lookup-file <controlled-source-path> --expected-union-sha256 <reviewed-business-union-sha> --import-version <unique-reviewed-version>
 ```
 
 现有活动历史库必须提供 `--dataset-id`，不得猜测；有缺失且无冲突时还需要 `--repair-missing`，只追加缺失行。默认遇到现有历史数据集即停止，不能先删除再导入。版本相同但摘要不同拒绝；同批次重复导入在数据库核验通过后 NO_WRITE。导入数据、批次和来源键在同一事务内，任何失败全部回滚；锁和唯一约束防止重复导入。保留既有条目及人工审阅 source_payload，不写差额/人工核验结果、账号、客户或区域归属。
