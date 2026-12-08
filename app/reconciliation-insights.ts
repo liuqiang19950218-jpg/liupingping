@@ -14,6 +14,7 @@ export type ReconciliationIssue = {
   region: string;
   owner: string;
   customer: string;
+  filled?: boolean;
   difference: number;
   cause: string;
   solution: string;
@@ -47,6 +48,8 @@ export const getOverdueDays = (date: string) => {
   const value = new Date(`${date}T00:00:00`).getTime();
   return Number.isFinite(value) ? Math.max(0, Math.floor((NOW - value) / 86_400_000)) : 0;
 };
+
+type CockpitRow = Omit<ReconciliationIssue, "riskLevel" | "stage" | "overdueDays">;
 
 export const issueStageOf = (row: CockpitRow): IssueStage => {
   if (row.followStatus.includes("已解决")) return "已关闭";

@@ -3,6 +3,13 @@
 // Amounts are returned as strings (numeric::text) so JS numbers never corrupt precision.
 import { withPostgresClient } from "../../../db/postgres";
 import { ApiError } from "./errors";
+import { regionFilter, type RegionScope } from "../auth/context";
+
+type PostgresClient = Parameters<Parameters<typeof withPostgresClient>[0]>[0];
+
+function withReadClient<T>(client: PostgresClient | undefined, read: (client: PostgresClient) => Promise<T>): Promise<T> {
+  return client ? read(client) : withPostgresClient(read);
+}
 
 export type QuarterSummary = {
   code: string;
@@ -158,15 +165,16 @@ async function assertManualResolutionColumn(
   }
 }
 
-export async function listQuarters(): Promise<QuarterSummary[]> {
+export async function listQuarters(scope: RegionScope = { kind: "ALL" }): Promise<QuarterSummary[]> {
   return withPostgresClient(async (client) => {
+    const filter = regionFilter(scope, "reg.name", 1);
     const result = await client.query(
       `SELECT q.code, q.year, q.quarter,
               to_char(q.cutoff_date, 'YYYY-MM-DD') AS cutoff_date,
               q.status,
-              (SELECT count(*)::int FROM recon.reconciliations x WHERE x.quarter_id = q.id) AS reconciliation_count
+              (SELECT count(*)::int FROM recon.reconciliations x JOIN recon.customers c ON c.id=x.customer_id LEFT JOIN recon.regions reg ON reg.id=c.region_id WHERE x.quarter_id = q.id AND ${filter.sql}) AS reconciliation_count
        FROM recon.quarters q
-       ORDER BY q.year DESC, q.quarter DESC`,
+       ORDER BY q.year DESC, q.quarter DESC`, filter.params,
     );
     return result.rows.map((row) => ({
       code: row.code,
@@ -179,15 +187,16 @@ export async function listQuarters(): Promise<QuarterSummary[]> {
   });
 }
 
-export async function getQuarter(code: string): Promise<QuarterSummary | null> {
-  const quarters = await listQuarters();
+export async function getQuarter(code: string, scope: RegionScope = { kind: "ALL" }): Promise<QuarterSummary | null> {
+  const quarters = await listQuarters(scope);
   return quarters.find((q) => q.code === code) ?? null;
 }
 
-export async function getReconciliations(code: string): Promise<ReconciliationRead[]> {
-  return withPostgresClient(async (client) => {
+export async function getReconciliations(code: string, scope: RegionScope = { kind: "ALL" }, snapshotClient?: PostgresClient): Promise<ReconciliationRead[]> {
+  return withReadClient(snapshotClient, async (client) => {
     await assertOwnerNameColumn(client);
     await assertManualResolutionColumn(client);
+    const filter = regionFilter(scope, "reg.name");
     const result = await client.query(
       `SELECT r.id::text,
               r.source_row_key,
@@ -246,7 +255,7 @@ export async function getReconciliations(code: string): Promise<ReconciliationRe
        JOIN recon.account_sets a ON a.id = r.account_set_id
        JOIN recon.customers c ON c.id = r.customer_id
        LEFT JOIN recon.regions reg ON reg.id = c.region_id
-       WHERE q.code = $1
+       WHERE q.code = $1 AND ${filter.sql}
        ORDER BY CASE
                   WHEN coalesce(r.source_payload->>'source_row_index', '') ~ '^[0-9]+$'
                     THEN (r.source_payload->>'source_row_index')::integer
@@ -254,7 +263,7 @@ export async function getReconciliations(code: string): Promise<ReconciliationRe
                     THEN (r.source_payload->>'row_index')::integer
                 END NULLS LAST,
                 r.created_at ASC, r.id ASC`,
-      [code],
+      [code, ...filter.params],
     );
     return result.rows.map((row) => ({
       id: row.id,
@@ -283,8 +292,9 @@ export async function getReconciliations(code: string): Promise<ReconciliationRe
   });
 }
 
-export async function getDifferenceItems(reconciliationId: string): Promise<DifferenceItemRead[]> {
+export async function getDifferenceItems(reconciliationId: string, scope: RegionScope = { kind: "ALL" }): Promise<DifferenceItemRead[]> {
   return withPostgresClient(async (client) => {
+    const filter = regionFilter(scope, "reg.name");
     const result = await client.query(
       `SELECT d.id::text, d.category, d.invoice_no,
               to_char(d.invoice_date, 'YYYY-MM-DD') AS invoice_date,
@@ -292,10 +302,10 @@ export async function getDifferenceItems(reconciliationId: string): Promise<Diff
               d.difference_description,
               d.verification_status,
               d.attachment_keys
-       FROM recon.difference_items d
-       WHERE d.reconciliation_id = $1
+       FROM recon.difference_items d JOIN recon.reconciliations r ON r.id=d.reconciliation_id JOIN recon.customers c ON c.id=r.customer_id LEFT JOIN recon.regions reg ON reg.id=c.region_id
+       WHERE d.reconciliation_id = $1 AND d.deleted_at IS NULL AND ${filter.sql}
        ORDER BY d.created_at ASC, d.id ASC`,
-      [reconciliationId],
+      [reconciliationId, ...filter.params],
     );
     return result.rows.map((row) => ({
       id: row.id,
@@ -312,16 +322,17 @@ export async function getDifferenceItems(reconciliationId: string): Promise<Diff
   });
 }
 
-export async function getFollowups(reconciliationId: string): Promise<FollowupItemRead[]> {
+export async function getFollowups(reconciliationId: string, scope: RegionScope = { kind: "ALL" }): Promise<FollowupItemRead[]> {
   return withPostgresClient(async (client) => {
+    const filter = regionFilter(scope, "reg.name");
     const items = await client.query(
       `SELECT f.id::text, f.follow_status, f.process_stage, f.risk_level,
               f.expected_complete_at::text, f.next_follow_up_at::text,
               f.latest_follow_up_at::text, f.closed_at::text
-       FROM recon.followup_items f
-       WHERE f.reconciliation_id = $1
+       FROM recon.followup_items f JOIN recon.reconciliations r ON r.id=f.reconciliation_id JOIN recon.customers c ON c.id=r.customer_id LEFT JOIN recon.regions reg ON reg.id=c.region_id
+       WHERE f.reconciliation_id = $1 AND f.deleted_at IS NULL AND ${filter.sql}
        ORDER BY f.created_at ASC, f.id ASC`,
-      [reconciliationId],
+      [reconciliationId, ...filter.params],
     );
     const result: FollowupItemRead[] = [];
     for (const item of items.rows) {
@@ -355,14 +366,16 @@ export async function getFollowups(reconciliationId: string): Promise<FollowupIt
 
 export async function getMaterialStatusByReconciliation(
   reconciliationId: string,
+  scope: RegionScope = { kind: "ALL" },
 ): Promise<MaterialStatusRead[]> {
   return withPostgresClient(async (client) => {
+    const filter = regionFilter(scope, "reg.name");
     const result = await client.query(
       `SELECT m.id::text, m.material_type, m.provided, m.raw_value, m.reconciliation_id::text
-       FROM recon.material_status m
-       WHERE m.reconciliation_id = $1
+       FROM recon.material_status m JOIN recon.reconciliations r ON r.id=m.reconciliation_id JOIN recon.customers c ON c.id=r.customer_id LEFT JOIN recon.regions reg ON reg.id=c.region_id
+       WHERE m.reconciliation_id = $1 AND m.deleted_at IS NULL AND ${filter.sql}
        ORDER BY m.material_type ASC, m.id ASC`,
-      [reconciliationId],
+      [reconciliationId, ...filter.params],
     );
     return result.rows.map((row) => ({
       id: row.id,
@@ -374,15 +387,17 @@ export async function getMaterialStatusByReconciliation(
   });
 }
 
-export async function getMaterialStatusByQuarter(code: string): Promise<MaterialStatusRead[]> {
-  return withPostgresClient(async (client) => {
+export async function getMaterialStatusByQuarter(code: string, scope: RegionScope = { kind: "ALL" }, snapshotClient?: PostgresClient): Promise<MaterialStatusRead[]> {
+  return withReadClient(snapshotClient, async (client) => {
+    const filter = regionFilter(scope, "reg.name");
     const result = await client.query(
       `SELECT m.id::text, m.material_type, m.provided, m.raw_value, m.reconciliation_id::text
        FROM recon.material_status m
        JOIN recon.quarters q ON q.id = m.quarter_id
-       WHERE q.code = $1
+       LEFT JOIN recon.reconciliations r ON r.id=m.reconciliation_id LEFT JOIN recon.customers c ON c.id=r.customer_id LEFT JOIN recon.regions reg ON reg.id=c.region_id
+       WHERE q.code = $1 AND m.deleted_at IS NULL AND ${filter.sql}
        ORDER BY m.material_type ASC, m.id ASC`,
-      [code],
+      [code, ...filter.params],
     );
     return result.rows.map((row) => ({
       id: row.id,
@@ -444,8 +459,9 @@ export type QuarterFollowupItemRead = {
   latestEvent: QuarterFollowupEventRead | null;
 };
 
-export async function getDifferenceItemsByQuarter(code: string): Promise<QuarterDifferenceItemRead[]> {
-  return withPostgresClient(async (client) => {
+export async function getDifferenceItemsByQuarter(code: string, scope: RegionScope = { kind: "ALL" }, snapshotClient?: PostgresClient): Promise<QuarterDifferenceItemRead[]> {
+  return withReadClient(snapshotClient, async (client) => {
+    const filter = regionFilter(scope, "reg.name");
     const result = await client.query(
       `SELECT d.id::text, d.category, d.invoice_no,
               to_char(d.invoice_date, 'YYYY-MM-DD') AS invoice_date,
@@ -457,10 +473,10 @@ export async function getDifferenceItemsByQuarter(code: string): Promise<Quarter
               q.code AS quarter_code
        FROM recon.difference_items d
        JOIN recon.reconciliations r ON r.id = d.reconciliation_id
-       JOIN recon.quarters q ON q.id = r.quarter_id
-       WHERE q.code = $1
+       JOIN recon.quarters q ON q.id = r.quarter_id JOIN recon.customers c ON c.id=r.customer_id LEFT JOIN recon.regions reg ON reg.id=c.region_id
+       WHERE q.code = $1 AND d.deleted_at IS NULL AND ${filter.sql}
        ORDER BY d.created_at ASC, d.id ASC`,
-      [code],
+      [code, ...filter.params],
     );
     return result.rows.map((row) => ({
       id: row.id,
@@ -479,8 +495,9 @@ export async function getDifferenceItemsByQuarter(code: string): Promise<Quarter
   });
 }
 
-export async function getFollowupsByQuarter(code: string): Promise<QuarterFollowupItemRead[]> {
-  return withPostgresClient(async (client) => {
+export async function getFollowupsByQuarter(code: string, scope: RegionScope = { kind: "ALL" }, snapshotClient?: PostgresClient): Promise<QuarterFollowupItemRead[]> {
+  return withReadClient(snapshotClient, async (client) => {
+    const filter = regionFilter(scope, "reg.name");
     const items = await client.query(
       `SELECT f.id::text, r.id::text AS reconciliation_id,
               f.follow_status, f.process_stage, f.risk_level,
@@ -490,10 +507,10 @@ export async function getFollowupsByQuarter(code: string): Promise<QuarterFollow
               q.code AS quarter_code
        FROM recon.followup_items f
        JOIN recon.reconciliations r ON r.id = f.reconciliation_id
-       JOIN recon.quarters q ON q.id = r.quarter_id
-       WHERE q.code = $1
+       JOIN recon.quarters q ON q.id = r.quarter_id JOIN recon.customers c ON c.id=r.customer_id LEFT JOIN recon.regions reg ON reg.id=c.region_id
+       WHERE q.code = $1 AND f.deleted_at IS NULL AND ${filter.sql}
        ORDER BY f.created_at ASC, f.id ASC`,
-      [code],
+      [code, ...filter.params],
     );
     if (items.rows.length === 0) return [];
     const itemIds = items.rows.map((row) => row.id as string);
@@ -595,18 +612,22 @@ function spdSummary(total: number, values: Array<string | null>): SpdDashboardSu
 // Exported for unit tests (pure function — no DB).
 export const computeSpdSummary = spdSummary;
 
-export async function getSpdDashboardByQuarter(code: string): Promise<SpdDashboardRead> {
+export async function getSpdDashboardByQuarter(code: string, scope: RegionScope = { kind: "ALL" }): Promise<SpdDashboardRead> {
   return withPostgresClient(async (client) => {
+    const filter = regionFilter(scope, "s.region_raw");
+    // Unlinked source rows can be read by their own raw region. Linked rows
+    // must also belong to that same session region; mismatches fail closed.
+    const linkedRegionCheck = scope.kind === "ALL" ? "TRUE" : "(s.reconciliation_id IS NULL OR reg.name = ANY($2::text[]))";
     const result = await client.query(
       `SELECT s.id::text, s.source_row_number, s.account_set_raw,
               s.region_raw, s.customer_name_raw,
               s.spd_confirmation_raw, s.spd_inventory_confirmation_raw,
               s.reconciliation_id::text
        FROM recon.spd_dashboard_rows s
-       JOIN recon.quarters q ON q.id = s.quarter_id
-       WHERE q.code = $1
+       JOIN recon.quarters q ON q.id = s.quarter_id LEFT JOIN recon.reconciliations r ON r.id=s.reconciliation_id LEFT JOIN recon.customers c ON c.id=r.customer_id LEFT JOIN recon.regions reg ON reg.id=c.region_id
+       WHERE q.code = $1 AND s.deleted_at IS NULL AND ${filter.sql} AND ${linkedRegionCheck}
        ORDER BY s.source_row_number ASC, s.id ASC`,
-      [code],
+      [code, ...filter.params],
     );
     const items: SpdDashboardRowRead[] = result.rows.map((row) => ({
       id: row.id,

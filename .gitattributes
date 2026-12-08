@@ -1,0 +1,5 @@
+# Source manifests and approved migration checksums hash exact bytes.
+# Preserve committed bytes on Linux and Windows; do not normalize accepted sources.
+* -text
+/public/ledger_keys.json export-ignore
+/public/ledger_invoice_lookup.json export-ignore

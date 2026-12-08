@@ -226,6 +226,7 @@ export function filterFollowupTrackerItems(items: Item[], filters: Record<string
       quarter: item.quarter,
       region: item.region,
       owner: item.owner,
+      customer: item.customer,
       difference: item.amount,
       cause: item.firstSolution,
       solution: item.firstSolution,
@@ -296,8 +297,8 @@ function Badge({
   return <span className={`uf-badge ${variant ?? ""} ${type}`}>{children}</span>;
 }
 
-export function UnresolvedFollowupDashboard() {
-  const { quarter, reconciliationById, followups, refresh } = useDashboardData();
+export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
+  const { quarter, reconciliationById, followups, globalSummary, refresh } = useDashboardData();
   const items = useMemo(() => toItems(quarter?.label ?? "", reconciliationById, followups), [quarter, reconciliationById, followups]);
   const [region, setRegion] = useState(ALL);
   // Mobile controls update this same explicit filter state as the desktop
@@ -475,6 +476,11 @@ export function UnresolvedFollowupDashboard() {
       }),
     [region, regions, overdue],
   );
+  const chartStats = globalSummary.map((item) => ({ name: item.region, count: item.overdueCustomerCount, amount: Number(item.overdueAmount) }));
+  const chartCount = chartStats.reduce((sum, item) => sum + item.count, 0);
+  const chartAmount = chartStats.reduce((sum, item) => sum + item.amount, 0);
+  const chartMaxCount = Math.max(1, ...chartStats.map((item) => item.count));
+  const chartMaxAmount = Math.max(1, ...chartStats.map((item) => item.amount));
   const averageOverdueDays = overdue.length
     ? Math.round(
         overdue.reduce(
@@ -1208,30 +1214,30 @@ export function UnresolvedFollowupDashboard() {
             <h2>超期客户区域分布</h2>
             <span>单位：客户数</span>
           </header>
-          {regionStats
-            .filter((stat) => stat.name !== ALL)
+          {chartStats
             .sort(
               (a, b) =>
-                b.list.length - a.list.length || b.amount - a.amount,
+                b.count - a.count || b.amount - a.amount,
             )
             .map((stat) => (
               <button
                 className="uf-bar"
                 key={stat.name}
+                disabled={!isAdmin}
                 onClick={() => setRegion(stat.name)}
               >
                 <span>{stat.name}</span>
                 <i>
                   <b
                     style={{
-                      width: `${(stat.list.length / maxCustomers) * 100}%`,
+                      width: `${(stat.count / chartMaxCount) * 100}%`,
                     }}
                   />
                 </i>
-                <strong>{stat.list.length}</strong>
+                <strong>{stat.count}</strong>
                 <em>
-                  {(overdue.length
-                    ? (stat.list.length / overdue.length) * 100
+                  {(chartCount
+                    ? (stat.count / chartCount) * 100
                     : 0
                   ).toFixed(1)}
                   %
@@ -1244,26 +1250,26 @@ export function UnresolvedFollowupDashboard() {
             <h2>超期金额区域分布</h2>
             <span>单位：元</span>
           </header>
-          {regionStats
-            .filter((stat) => stat.name !== ALL)
+          {chartStats
             .sort(
               (a, b) =>
-                b.amount - a.amount || b.list.length - a.list.length,
+                b.amount - a.amount || b.count - a.count,
             )
             .map((stat) => (
               <button
                 className="uf-bar"
                 key={stat.name}
+                disabled={!isAdmin}
                 onClick={() => setRegion(stat.name)}
               >
                 <span>{stat.name}</span>
                 <i>
-                  <b style={{ width: `${(stat.amount / maxAmount) * 100}%` }} />
+                  <b style={{ width: `${(stat.amount / chartMaxAmount) * 100}%` }} />
                 </i>
                 <strong>¥ {money(stat.amount)}</strong>
                 <em>
-                  {(overdueAmount
-                    ? (stat.amount / overdueAmount) * 100
+                  {(chartAmount
+                    ? (stat.amount / chartAmount) * 100
                     : 0
                   ).toFixed(1)}
                   %

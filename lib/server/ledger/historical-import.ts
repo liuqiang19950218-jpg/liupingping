@@ -1,3 +1,5 @@
+import type { AuthContext } from "../auth/context";
+import { withAdminTransaction } from "../auth/write-policy";
 // Phase 2H.1 backend D: 历史往来底库替换 -> recon.ledger_datasets + entries.
 //
 // This is a GLOBAL operation (not quarter-scoped): it replaces the active
@@ -27,7 +29,7 @@
 import { createHash } from "node:crypto";
 import { parseLedgerSourceFile, type LedgerSourceFile } from "./ledger";
 import { canonicalDateToIso } from "./normalize";
-import { withPostgresTransaction } from "../../../db/postgres";
+
 import { invalidInput, conflict } from "../recon/errors";
 import {
   IMPORT_DATA_TYPES,
@@ -45,7 +47,7 @@ function historicalSourceSha(fileNames: string[], keys: string[]): string {
   return createHash("sha256").update(canonical).digest("hex");
 }
 
-export async function replaceHistoricalLedger(
+export async function replaceHistoricalLedger(auth: AuthContext,
   sourceFiles: LedgerSourceFile[],
 ): Promise<Record<string, unknown>> {
   if (!Array.isArray(sourceFiles) || sourceFiles.length === 0) {
@@ -93,7 +95,7 @@ export async function replaceHistoricalLedger(
   }
   const sourceSha = historicalSourceSha(fileNames, rows.map((r) => r.sourceRowKey));
 
-  return withPostgresTransaction(async (client) => {
+  return withAdminTransaction(auth, async (client) => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
       "remaining-imports:historical-ledger-replace",
     ]);

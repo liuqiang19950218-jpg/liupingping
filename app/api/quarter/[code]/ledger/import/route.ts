@@ -1,5 +1,6 @@
+import { requireAdmin, requireSameOrigin } from "../../../../../../lib/server/auth/guard";
 import { importQuarterLedger, type LedgerSourceFile } from "../../../../../../lib/server/ledger/ledger";
-import { withPostgresTransaction } from "../../../../../../db/postgres";
+import { withAdminTransaction } from "../../../../../../lib/server/auth/write-policy";
 import { handleRouteError, readJsonBody, invalidInput } from "../../../../../../lib/server/recon/errors";
 
 export const runtime = "nodejs";
@@ -18,6 +19,8 @@ type RouteContext = { params: Promise<{ code: string }> };
 // quarter; later quarters never overwrite earlier ones; same-quarter re-import
 // is BLOCKED with 409 until the re-import policy is confirmed).
 export async function POST(request: Request, context: RouteContext) {
+  try { await requireAdmin(request); requireSameOrigin(request); } catch (error) { return handleRouteError(error, {}); }
+
   const { code } = await context.params;
   try {
     const body = await readJsonBody(request);
@@ -40,7 +43,7 @@ export async function POST(request: Request, context: RouteContext) {
         rows: item.rows as unknown[][],
       };
     });
-    const result = await withPostgresTransaction((client) =>
+    const result = await withAdminTransaction(await requireAdmin(request), (client) =>
       importQuarterLedger(client, code, files),
     );
     return Response.json(result, { status: 201, headers: corsHeaders });

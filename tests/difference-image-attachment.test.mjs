@@ -9,7 +9,7 @@ test("only no-invoice other rows expose a single-image draft uploader", () => {
   assert.match(page, /MAX_ATTACHMENT_IMAGE_BYTES/);
   assert.match(page, /prepareAttachmentImage\(file\)/);
   assert.match(page, /category === 'other' \? savedOtherEntries/);
-  assert.match(page, /differenceAttachmentApi\.upload\(entry\.pendingImage\)/);
+  assert.match(page, /differenceAttachmentApi\.upload\(entry\.pendingImage,\s*reconciliationId\)/);
   assert.doesNotMatch(page, /readAsDataURL\(file\)/);
   assert.match(page, /Boolean\(entry\.image \|\| entry\.pendingImage\)/);
   assert.match(page, /attachmentKeys: category === 'other' \? \[String/);
@@ -26,6 +26,7 @@ test("Worker attachment route proxies the internal filesystem service and preven
   assert.match(route, /ATTACHMENT_SERVICE_URL/);
   assert.match(route, /ATTACHMENT_SERVICE_TOKEN/);
   assert.match(route, /proxy\("\/internal\/attachments"/);
+  assert.match(route, /authorizeReconciliation\(client, auth, reconciliationId\)/);
   assert.doesNotMatch(route, /env\.FILES|R2Bucket|site-creator-r2/);
   assert.match(route, /KEY_PATTERN/);
   assert.match(route, /proxy\(`\/internal\/attachments\?key=/);

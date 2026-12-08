@@ -50,19 +50,19 @@ async function queryArchiveData(databaseUrl, quarter) {
         d.difference_description, d.verification_status, d.attachment_keys
         FROM recon.difference_items d JOIN recon.reconciliations r ON r.id=d.reconciliation_id JOIN recon.quarters q ON q.id=r.quarter_id
         JOIN recon.account_sets a ON a.id=r.account_set_id JOIN recon.customers c ON c.id=r.customer_id LEFT JOIN recon.regions reg ON reg.id=c.region_id
-        WHERE q.code=$1 ORDER BY d.created_at ASC,d.id ASC`, [quarter]),
+        WHERE q.code=$1 AND d.deleted_at IS NULL ORDER BY d.created_at ASC,d.id ASC`, [quarter]),
       client.query(`SELECT f.id::text, r.id::text AS reconciliation_id, c.name AS customer, reg.name AS region, r.owner_name,
         f.follow_status,f.process_stage,f.risk_level,f.expected_complete_at::text,f.next_follow_up_at::text,f.latest_follow_up_at::text,f.closed_at::text,
         e.event_type,e.content,e.occurred_at::text
         FROM recon.followup_items f JOIN recon.reconciliations r ON r.id=f.reconciliation_id JOIN recon.quarters q ON q.id=r.quarter_id
         JOIN recon.customers c ON c.id=r.customer_id LEFT JOIN recon.regions reg ON reg.id=c.region_id
-        LEFT JOIN recon.followup_events e ON e.followup_item_id=f.id WHERE q.code=$1 ORDER BY f.created_at ASC,f.id ASC,e.occurred_at ASC,e.id ASC`, [quarter]),
+        LEFT JOIN recon.followup_events e ON e.followup_item_id=f.id WHERE q.code=$1 AND f.deleted_at IS NULL ORDER BY f.created_at ASC,f.id ASC,e.occurred_at ASC,e.id ASC`, [quarter]),
       client.query(`SELECT m.reconciliation_id::text AS reconciliation_id, c.name AS customer, reg.name AS region, m.material_type,m.provided,m.raw_value
         FROM recon.material_status m JOIN recon.reconciliations r ON r.id=m.reconciliation_id JOIN recon.quarters q ON q.id=m.quarter_id
         JOIN recon.customers c ON c.id=r.customer_id LEFT JOIN recon.regions reg ON reg.id=c.region_id
-        WHERE q.code=$1 ORDER BY c.name,m.material_type,m.id`, [quarter]),
+        WHERE q.code=$1 AND m.deleted_at IS NULL ORDER BY c.name,m.material_type,m.id`, [quarter]),
       client.query(`SELECT s.source_row_number,s.source_file_name,s.account_set_raw,s.region_raw,s.customer_name_raw,s.spd_confirmation_raw,s.spd_inventory_confirmation_raw,s.remark
-        FROM recon.spd_dashboard_rows s JOIN recon.quarters q ON q.id=s.quarter_id WHERE q.code=$1 ORDER BY s.source_row_number ASC,s.id ASC`, [quarter]),
+        FROM recon.spd_dashboard_rows s JOIN recon.quarters q ON q.id=s.quarter_id WHERE q.code=$1 AND s.deleted_at IS NULL ORDER BY s.source_row_number ASC,s.id ASC`, [quarter]),
     ]);
     return { reconciliations: reconciliations.rows, differences: differences.rows, followups: followups.rows, materials: materials.rows, spd: spd.rows };
   } finally { await client.end(); }

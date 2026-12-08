@@ -11,7 +11,7 @@ test("production cockpit loads business data through DashboardDataProvider APIs"
     read("app/dashboard-postgres-data.tsx"),
   ]);
 
-  assert.match(page, /<DashboardDataProvider>/);
+  assert.match(page, /<DashboardDataProvider\b[^>]*>/);
   assert.match(cockpit, /const dashboard = useDashboardData\(\)/);
   assert.doesNotMatch(cockpit, /local-quarterly-reconciliation(?:-dashboard|-archive)?/);
   assert.doesNotMatch(cockpit, /cockpitRows|latestQuarterlyCockpitRows/);

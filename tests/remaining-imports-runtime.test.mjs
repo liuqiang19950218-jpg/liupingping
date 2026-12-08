@@ -110,7 +110,7 @@ test("MATERIAL-6 malformed rollback: missing required header is a pre-transactio
   const idx = lib.indexOf("const normalized = parseRows(headers, rows);");
   assert.ok(idx > 0);
   assert.ok(
-    lib.indexOf("withPostgresTransaction(async (client)") > idx,
+    lib.indexOf("withAdminTransaction(auth, async (client)") > idx,
     "parse happens before the transaction opens",
   );
   assert.match(lib, /必须包含 账套、区域、客户名称 列/);
@@ -135,10 +135,10 @@ test("MATERIAL-3b header contract: 账套/区域/客户名称 required + SPD确�
 // --- SPD --------------------------------------------------------------------
 test("SPD-7 valid import: atomic whole-sheet replace + import audit + source_batch_id", async () => {
   const lib = await readFile(new URL("../lib/server/recon/spd-import.ts", import.meta.url), "utf8");
-  assert.match(lib, /DELETE FROM recon\.spd_dashboard_rows WHERE quarter_id/);
+  assert.match(lib, /UPDATE recon\.spd_dashboard_rows SET deleted_at=clock_timestamp\(\),deleted_by_account_id=\$2,deleted_reason='sheet_replaced' WHERE quarter_id/);
   assert.match(lib, /INSERT INTO recon\.spd_dashboard_rows/);
   assert.match(lib, /source_batch_id/);
-  assert.match(lib, /withPostgresTransaction/);
+  assert.match(lib, /withAdminTransaction/);
   assert.match(lib, /IMPORT_DATA_TYPES\.spd/);
   assert.match(lib, /POST_IMPORT_VALIDATION_FAILED/);
 });
@@ -155,23 +155,23 @@ test("SPD-8 yes/no/blank semantics: 是 AND 否 submitted, blank unsubmitted, to
   assert.equal(allBlank.unsubmitted, 3);
 });
 
-test("SPD-9 failed replace preserves previous dataset: DELETE+INSERT inside ONE transaction (ROLLBACK)", async () => {
+test("SPD-9 failed replace preserves previous dataset: soft-delete+INSERT inside ONE transaction (ROLLBACK)", async () => {
   const lib = await readFile(new URL("../lib/server/recon/spd-import.ts", import.meta.url), "utf8");
-  assert.match(lib, /withPostgresTransaction/);
+  assert.match(lib, /withAdminTransaction/);
   // The DELETE of old rows and INSERT of new rows are inside the same callback;
   // the server transaction helper ROLLBACKs on any thrown error, so a failed
   // replace can never leave the dashboard empty.
-  assert.ok(lib.indexOf("DELETE FROM recon.spd_dashboard_rows") > lib.indexOf("withPostgresTransaction(async (client)"));
-  assert.ok(lib.indexOf("INSERT INTO recon.spd_dashboard_rows") > lib.indexOf("DELETE FROM recon.spd_dashboard_rows"));
+  assert.ok(lib.indexOf("UPDATE recon.spd_dashboard_rows SET deleted_at") > lib.indexOf("withAdminTransaction(auth, async (client)"));
+  assert.ok(lib.indexOf("INSERT INTO recon.spd_dashboard_rows") > lib.indexOf("UPDATE recon.spd_dashboard_rows SET deleted_at"));
   // Any structural failure is detected before the DELETE (validation first).
-  assert.ok(lib.indexOf("const normalized = parseRows(headers, rows);") < lib.indexOf("DELETE FROM recon.spd_dashboard_rows"));
+  assert.ok(lib.indexOf("const normalized = parseRows(headers, rows);") < lib.indexOf("UPDATE recon.spd_dashboard_rows SET deleted_at"));
 });
 
 test("SPD-10 Q1 142 unchanged: the import is strictly quarter-scoped and never touches Q1", async () => {
   const lib = await readFile(new URL("../lib/server/recon/spd-import.ts", import.meta.url), "utf8");
   // quarter is resolved server-side from [code]; writes scoped to quarter_id only.
   assert.match(lib, /SELECT id FROM recon\.quarters WHERE code = \$1/);
-  assert.match(lib, /DELETE FROM recon\.spd_dashboard_rows WHERE quarter_id = \$1/);
+  assert.match(lib, /UPDATE recon\.spd_dashboard_rows SET deleted_at=clock_timestamp\(\),deleted_by_account_id=\$2,deleted_reason='sheet_replaced' WHERE quarter_id=\$1 AND deleted_at IS NULL/);
   assert.doesNotMatch(lib, /2026-Q1|Q1/);
 });
 
@@ -254,7 +254,7 @@ test("HIST-18 V2 successful + 20 V2 active + 19 V1 retained: versioned replace i
   assert.match(lib, /INSERT INTO recon\.ledger_verification_entries/);
   assert.doesNotMatch(lib, /DELETE FROM recon\.ledger_datasets/); // old versions NEVER deleted
   assert.doesNotMatch(lib, /DELETE FROM recon\.ledger_verification_entries/);
-  assert.match(lib, /withPostgresTransaction/);
+  assert.match(lib, /withAdminTransaction/);
 });
 
 test("HIST-21 verify uses the new active version (active-scoped lookup)", async () => {
@@ -309,7 +309,7 @@ test("HIST-25 regression: active-switch UPDATE on ledger_datasets must NOT set u
   assert.match(lib, /UPDATE recon\.ledger_datasets SET is_active = true/);
   // Old versions NEVER deleted; transaction still wraps the switch.
   assert.doesNotMatch(lib, /DELETE FROM recon\.ledger_datasets/);
-  assert.match(lib, /withPostgresTransaction/);
+  assert.match(lib, /withAdminTransaction/);
   // Ordering guarantee: validation -> deactivate old -> activate new.
   assert.ok(lib.indexOf("POST_IMPORT_VALIDATION_FAILED") < lib.indexOf("SET is_active = false"));
   assert.ok(lib.indexOf("SET is_active = true") > lib.indexOf("POST_IMPORT_VALIDATION_FAILED"));

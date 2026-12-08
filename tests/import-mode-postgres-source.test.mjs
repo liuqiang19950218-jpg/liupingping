@@ -8,10 +8,10 @@ test("import mode loads reconciliation business data from PostgreSQL APIs", asyn
     "utf8",
   );
 
-  assert.match(source, /reconciliationApi\.listQuarters\(controller\.signal\)/);
-  assert.match(source, /reconciliationApi\.list\(quarter, controller\.signal\)/);
-  assert.match(source, /reconciliationApi\.getMaterialStatus\(quarter\)/);
-  assert.match(source, /reconciliationApi\.listQuarterDifferenceItems\(quarter, controller\.signal\)/);
+  assert.match(source, /reconciliationApi\.listQuarters\(controller\.signal, "operational"\)/);
+  assert.match(source, /reconciliationApi\.list\(quarter, controller\.signal, "operational"\)/);
+  assert.match(source, /reconciliationApi\.getMaterialStatus\(quarter, undefined, undefined, "operational"\)/);
+  assert.match(source, /reconciliationApi\.listQuarterDifferenceItems\(quarter, controller\.signal, "operational"\)/);
   assert.match(source, /reconciliationApi\.getSpdDashboard\(quarter\)/);
   assert.match(source, /setPostgresQuarters\(options\)/);
 });

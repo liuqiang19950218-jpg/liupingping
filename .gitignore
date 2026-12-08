@@ -61,3 +61,14 @@ quarterly-recon-browser-audit-*.json
 quarterly-recon-browser-manifest-*.json
 quarterly-recon-localstorage-*.json
 quarterly-recon-indexeddb-*.json
+
+# Preserve local audit logs without adding them to release source.
+/.codex-v3-final-*.log
+# Reviewed, placeholder-only environment template.
+!.env.example
+
+# Private legacy import inputs remain locally preserved, never release source.
+/public/ledger_keys.json
+/public/ledger_invoice_lookup.json
+__pycache__/
+*.py[cod]

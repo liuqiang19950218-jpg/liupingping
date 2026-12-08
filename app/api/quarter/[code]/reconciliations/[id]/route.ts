@@ -1,3 +1,4 @@
+import { requireWriteAccess } from "../../../../../../lib/server/auth/guard";
 import { patchReconciliation } from "../../../../../../lib/server/recon/write";
 import { handleRouteError, readJsonBody } from "../../../../../../lib/server/recon/errors";
 import { isValidQuarterCode, isValidUuid } from "../../../../../../lib/server/recon/recon";
@@ -22,7 +23,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
   try {
     const body = await readJsonBody(request);
-    const reconciliation = await patchReconciliation(code, id, body);
+    const reconciliation = await patchReconciliation(await requireWriteAccess(request), code, id, body);
     return Response.json({ quarter: code, reconciliation }, { headers: corsHeaders });
   } catch (error) {
     return handleRouteError(error, corsHeaders);

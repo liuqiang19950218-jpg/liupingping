@@ -7,10 +7,10 @@
   },
   "scripts": {
     "dev": "node scripts/run-vinext.mjs dev",
-    "build": "node scripts/run-vinext.mjs build",
+    "build": "node scripts/run-vinext.mjs build && node scripts/assert-no-private-ledger.mjs dist",
     "start": "node scripts/run-vinext.mjs start",
     "attachment-service": "node services/attachment-service/server.mjs",
-    "test": "npm run build && node --test tests/rendered-html.test.mjs tests/spd-dashboard.test.mjs",
+    "test": "npm run build && node --test tests/rendered-html.test.mjs tests/spd-dashboard.test.mjs tests/cockpit-global-aggregate.test.mjs tests/global-filter-kpi-linkage.test.mjs tests/region-kpi-linkage.test.mjs tests/account-auth-core.test.mjs tests/import-history-postgres.test.mjs tests/import-history-least-privilege.test.mjs tests/cockpit-read-snapshot.test.mjs tests/r42-display-invoice.test.mjs tests/r43-scope-dialog.test.mjs tests/r44-scope-security.test.mjs tests/r44-account-replacement.test.mjs tests/r441-region-snapshot.test.mjs tests/r441-material-mobile.test.mjs tests/r441-material-iscollected.test.mjs tests/r441-seven-material-independent.test.mjs tests/version-metadata.test.mjs tests/invoice-screenshot-runtime.test.mjs tests/historical-settlement-dashboard.test.mjs",
     "test:mobile-browser": "npm run build && node --test tests/mobile-global-filter-linkage.test.mjs",
     "lint": "eslint app scripts tests eslint.config.mjs",
     "db:generate": "drizzle-kit generate"
@@ -31,6 +31,7 @@
     "@cloudflare/vite-plugin": "1.37.1",
     "@tailwindcss/postcss": "4.2.1",
     "@types/node": "22.19.19",
+    "@types/pg": "^8.15.5",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.0.2",

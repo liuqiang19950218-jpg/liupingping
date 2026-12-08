@@ -6,6 +6,22 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { registerHooks } from "node:module";
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+// Resolve the production TS projection helpers in this Node-only fixture.
+registerHooks({ resolve(specifier, context, next) {
+  if (specifier.startsWith(".") && context.parentURL?.startsWith("file:")) {
+    const target = resolve(dirname(fileURLToPath(context.parentURL)), specifier);
+    if (existsSync(`${target}.ts`)) return { url: pathToFileURL(`${target}.ts`).href, shortCircuit: true };
+  }
+  return next(specifier, context);
+} });
+const { aggregateCockpit } = await import("../lib/cockpit-global-aggregate.mjs");
+const { buildGlobalDisplay, cockpitAging } = await import("../lib/dashboard-display.ts");
+const { buildDashboardCustomerLists } = await import("../lib/dashboard-customer-lists.ts");
 import { chromium } from "playwright";
 
 const root = new URL("..", import.meta.url);
@@ -22,11 +38,19 @@ const fixtureFollowups = [
 ];
 
 const responseFor = (url) => {
-  const pathname = new URL(url).pathname;
+  const parsed = new URL(url);
+  const pathname = parsed.pathname;
+  const filters = Object.fromEntries(["region", "accountSet", "owner", "customer", "cleared", "follow"].map((name) => [name, parsed.searchParams.get(name) ?? (name === "customer" ? "" : "全部")]));
+  const summary = () => aggregateCockpit({ reconciliations: fixtureRows, differences: [], followups: fixtureFollowups, materials: [], regionNames: [], filters });
+  if (pathname === "/api/auth/me") return { user: { accountId: "ADMIN", name: "合成测试管理员", accountType: "ADMIN_ACCOUNT", regionScope: { kind: "ALL" } } };
+  if (pathname.endsWith("/dashboard-display")) return { quarter: quarterCode, ...buildGlobalDisplay(fixtureRows, [], [], null, quarterCode, fixtureFollowups) };
+  if (pathname.endsWith("/dashboard-customer-lists")) return { quarter: quarterCode, ...buildDashboardCustomerLists(fixtureRows, [], [], quarterCode) };
+  if (pathname.endsWith("/dashboard-summary")) return { quarter: quarterCode, regions: summary().regions };
+  if (pathname.endsWith("/cockpit-summary")) return { quarter: quarterCode, ...summary(), aging: cockpitAging(fixtureRows.filter((row) => (filters.region === "全部" || row.region === filters.region) && (filters.owner === "全部" || row.ownerName === filters.owner)), [], quarterCode) };
   if (pathname === "/api/quarters") return { quarters: [{ code: quarterCode, year: 2026, quarter: 2, cutoffDate: "2026-06-30", status: "OPEN", reconciliationCount: fixtureRows.length }] };
   if (pathname.endsWith("/reconciliations")) return { quarter: quarterCode, reconciliations: fixtureRows };
   if (pathname.endsWith("/difference-items")) return { quarter: quarterCode, count: 0, items: [] };
-  if (pathname.endsWith("/followups")) return { quarter: quarterCode, count: fixtureFollowups.length, eventCount: 3, items: fixtureFollowups };
+  if (pathname.endsWith("/followups") || pathname.endsWith("/dashboard-followups")) return { quarter: quarterCode, count: fixtureFollowups.length, eventCount: 3, items: fixtureFollowups };
   if (pathname.endsWith("/material-status")) return { material: [] };
   if (pathname === "/api/historical-settlement-snapshots") return { periods: [] };
   if (pathname.endsWith("/spd-dashboard")) return { quarter: quarterCode, count: 0, summary: { spdConfirmation: { total: 0, submitted: 0, unsubmitted: 0, submissionRate: null }, spdInventoryConfirmation: { total: 0, submitted: 0, unsubmitted: 0, submissionRate: null } }, items: [] };
@@ -94,7 +118,7 @@ const click = async (page, selector, text = "") => {
 };
 const metrics = (page, selector) => page.locator(selector).evaluateAll((cards) => Object.fromEntries(cards.map((card) => [card.querySelector("span:not(.metric-icon)")?.textContent.trim() || card.querySelector("span")?.textContent.trim(), card.querySelector("strong, b")?.textContent.trim()])));
 
-test("mobile filters are interactive while desktop shows seven and phones show six KPIs", { timeout: 120_000 }, async () => {
+test("mobile filters are interactive while desktop shows seven and phones show six KPIs", { timeout: 120_000 }, async (t) => {
   assert.deepEqual(browserOptions("linux").args, ["--no-sandbox", "--disable-setuid-sandbox"]);
   assert.equal(browserOptions("win32").args, undefined);
   const appPort = await freePort();
@@ -107,12 +131,13 @@ test("mobile filters are interactive while desktop shows seven and phones show s
     await waitFor(desktop.page, "document.querySelector('.side-nav') && !document.querySelector('.app-shell-loading')", "hydrated desktop shell");
     await click(desktop.page, ".side-nav button", "问题解决看板");
     await waitFor(desktop.page, "document.querySelectorAll('.pd-kpi').length === 7", "seven desktop problem KPIs");
+    await waitFor(desktop.page, "[...document.querySelectorAll('.pd-kpi')].some((card) => card.textContent.includes('需领导介入'))", "desktop leadership KPI label");
     for (const width of [1280, 1366, 1440]) {
       await desktop.page.setViewportSize({ width, height: 900 });
       const layout = await desktop.page.evaluate(() => { const cards = [...document.querySelectorAll(".pd-kpi")]; const leader = cards.find((item) => item.textContent.includes("需领导介入")); return { visible: cards.filter((item) => getComputedStyle(item).display !== "none").length, leaderDisplay: getComputedStyle(leader).display }; });
       assert.equal(layout.visible, 7, `${width}px desktop shows all seven KPIs`); assert.notEqual(layout.leaderDisplay, "none", `${width}px desktop shows the leadership KPI`);
     }
-    assert.ifError(desktop.fixtureError()); assert.deepEqual(desktop.browserErrors, []); await desktop.context.close();
+    assert.ifError(desktop.fixtureError()); assert.deepEqual(desktop.browserErrors, []); t.diagnostic("PC widths 1280/1366/1440: seven visible KPIs verified after authenticated API fixture"); await desktop.context.close();
 
     const mobile = await createFixturePage(browser, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     const { page } = mobile;
@@ -121,6 +146,7 @@ test("mobile filters are interactive while desktop shows seven and phones show s
     assert.equal(await page.evaluate(() => window.innerWidth), 390); assert.ok(await page.evaluate(() => navigator.maxTouchPoints >= 1));
     await click(page, '.mobile-bottom-nav button[aria-label="问题解决看板"]');
     await waitFor(page, "document.querySelectorAll('.pd-kpi').length === 7", "seven problem KPIs");
+    await waitFor(page, "[...document.querySelectorAll('.pd-kpi')].find((card) => card.textContent.includes('未关闭问题'))?.querySelector('strong')?.textContent.trim() === '3'", "loaded mobile problem KPI data");
     assert.deepEqual(await metrics(page, ".pd-kpi"), { "未关闭问题": "3", "超期未关闭": "3", "7天未跟进": "3", "待销售处理": "2", "待内部处理": "1", "需财务复核": "1", "需领导介入": "0" });
     for (const width of [320, 375, 390, 430]) {
       await page.setViewportSize({ width, height: 844 });
@@ -128,25 +154,26 @@ test("mobile filters are interactive while desktop shows seven and phones show s
       assert.equal(layout.leaderDisplay, "none", `${width}px hides the leadership KPI on mobile`); assert.equal(layout.visible, 6, `${width}px shows six mobile KPIs`); assert.ok(layout.cardsInsideViewport, `${width}px keeps every visible KPI inside the viewport`);
       if (width === 320) assert.ok(layout.scrollWidth <= layout.viewport, "320px has no document horizontal overflow");
     }
+    t.diagnostic("PHONE widths 320/375/390/430: six visible KPIs and 320px overflow assertions executed");
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.locator(".pd-preview tbody tr").count(), 3);
     await selectValue(page, ".pd-filter select", "叶孝彤");
-    await waitFor(page, "[...document.querySelectorAll('.pd-kpi')].find((card) => card.textContent.includes('未关闭问题')).querySelector('strong').textContent.trim() === '2'", "problem KPI owner filter");
+    await waitFor(page, "[...document.querySelectorAll('.pd-kpi')].find((card) => card.textContent.includes('未关闭问题'))?.querySelector('strong')?.textContent.trim() === '2'", "problem KPI owner filter");
     assert.equal(await page.locator(".pd-preview tbody tr").count(), 2);
 
     await click(page, '.mobile-bottom-nav button[aria-label="管理层驾驶舱"]'); await waitFor(page, "Boolean(document.querySelector('.cockpit-filter'))", "cockpit");
     const cockpitOwner = page.locator(".cockpit-filter label").filter({ hasText: "对账负责人" }).locator("select");
     assert.equal((await metrics(page, ".metric-card"))["未解决差额"], "24万");
     await cockpitOwner.selectOption("叶孝彤");
-    await waitFor(page, "[...document.querySelectorAll('.metric-card')].find((card) => card.textContent.includes('未解决差额')).querySelector('b').textContent.trim() === '16万'", "cockpit unresolved amount owner filter");
+    await waitFor(page, "[...document.querySelectorAll('.metric-card')].find((card) => card.textContent.includes('未解决差额'))?.querySelector('b')?.textContent.trim() === '16万'", "cockpit unresolved amount owner filter");
     await click(page, ".metric-card", "未解决差额"); await waitFor(page, "Boolean(document.querySelector('.cockpit-detail-dialog'))", "unresolved balance drill-down");
     assert.match(await page.locator(".cockpit-detail-head h2").textContent(), /待解决清单/); assert.match(await page.locator(".cockpit-detail-head p").textContent(), /2 条记录/);
     await click(page, ".modal-close");
     await cockpitOwner.selectOption("全部");
-    await waitFor(page, "[...document.querySelectorAll('.metric-card')].find((card) => card.textContent.includes('未解决差额')).querySelector('b').textContent.trim() === '24万'", "cockpit clear owner filter");
+    await waitFor(page, "[...document.querySelectorAll('.metric-card')].find((card) => card.textContent.includes('未解决差额'))?.querySelector('b')?.textContent.trim() === '24万'", "cockpit clear owner filter");
     await cockpitOwner.selectOption("叶孝彤");
     await page.locator(".cockpit-filter label").filter({ hasText: /^区域/ }).locator("select").selectOption("南京");
-    await waitFor(page, "[...document.querySelectorAll('.metric-card')].find((card) => card.textContent.includes('未解决差额')).querySelector('b').textContent.trim() === '10万'", "cockpit region plus owner filter");
+    await waitFor(page, "[...document.querySelectorAll('.metric-card')].find((card) => card.textContent.includes('未解决差额'))?.querySelector('b')?.textContent.trim() === '10万'", "cockpit region plus owner filter");
 
     await click(page, '.mobile-bottom-nav button[aria-label="未解决客户跟进"]'); await waitFor(page, "Boolean(document.querySelector('.uf-mobile-owner select'))", "mobile follow-up owner control");
     assert.match(await page.locator(".uf-tabs button").first().textContent(), /3/);
@@ -157,6 +184,7 @@ test("mobile filters are interactive while desktop shows seven and phones show s
     await selectValue(page, ".uf-mobile-owner select", "全部"); await click(page, ".uf-mobile-regions button", "全部区域");
     await waitFor(page, "document.querySelector('.uf-tabs button').textContent.includes('3')", "mobile filter clear restore"); assert.equal(await page.locator(".uf-mobile-item").count(), 3);
     assert.ifError(mobile.fixtureError()); assert.deepEqual(mobile.browserErrors, []);
+    t.diagnostic("PHONE owner + region filters, cockpit 24/16/10万, drill-through and clear/restore assertions executed");
   } finally {
     await browser?.close();
     if (server?.exitCode === null) { server.kill(); await Promise.race([once(server, "exit"), delay(5_000)]); }

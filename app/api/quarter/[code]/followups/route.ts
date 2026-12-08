@@ -4,6 +4,8 @@ import {
   isValidQuarterCode,
 } from "../../../../../lib/server/recon/recon";
 import { handleRouteError, notFound } from "../../../../../lib/server/recon/errors";
+import { requireModuleRead } from "../../../../../lib/server/auth/guard";
+import { readScope } from "../../../../../lib/server/auth/context";
 
 export const runtime = "nodejs";
 
@@ -23,7 +25,7 @@ type RouteContext = { params: Promise<{ code: string }> };
 // carries reconciliationId for Map-join with the shared reconciliation dataset;
 // latestEvent is the server-side most-recent event (computed from the same
 // batched result — no extra per-item query).
-export async function GET(_request: Request, context: RouteContext) {
+export async function GET(request: Request, context: RouteContext) {
   const { code } = await context.params;
   if (!isValidQuarterCode(code)) {
     return Response.json(
@@ -32,11 +34,11 @@ export async function GET(_request: Request, context: RouteContext) {
     );
   }
   try {
-    const quarter = await getQuarter(code);
+    const auth=await requireModuleRead(request,"unresolved_followup"); const quarter = await getQuarter(code);
     if (!quarter) {
       throw notFound(`季度 ${code} 不存在`);
     }
-    const items = await getFollowupsByQuarter(code);
+    const items = await getFollowupsByQuarter(code,readScope(auth,"unresolved_followup"));
     const eventCount = items.reduce((sum, item) => sum + item.events.length, 0);
     return Response.json(
       { quarter: code, count: items.length, eventCount, items },

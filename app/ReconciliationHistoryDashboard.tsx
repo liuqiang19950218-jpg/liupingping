@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import * as echarts from "echarts";
 import { formatHistoricalTrendTooltip, historicalTrend, latestHistoricalPeriod, normalizeHistoricalSettlementPeriods, sortHistoricalRegionsBySettlementRate } from "../lib/historical-settlement-dashboard.mjs";
 import { useDashboardData } from "./dashboard-postgres-data";
-import { isSettled, isUnsettled, settlementRate } from "../lib/reconciliation-settlement-status.mjs";
 import "./history-dashboard.css";
 import "./history-dashboard-extra.css";
 import "./reconciliation-dashboard-mobile-v1.css";
@@ -51,7 +50,7 @@ function UnreconciledRiskChart({ data, currentQuarter }: { data: TrendDataItem[]
 }
 
 export function ReconciliationHistoryDashboard() {
-  const { quarter, rows } = useDashboardData();
+  const { quarter, display } = useDashboardData();
   const [periods, setPeriods] = useState<HistoricalPeriod[]>([]);
   const [activeLabel, setActiveLabel] = useState("");
   const [expandedRegionsPeriod, setExpandedRegionsPeriod] = useState<string | null>(null);
@@ -68,7 +67,6 @@ export function ReconciliationHistoryDashboard() {
         if (!response.ok) throw new Error(payload?.error || "历史季度快照读取失败");
         const nextPeriods = normalizeHistoricalSettlementPeriods(payload);
         setPeriods(nextPeriods);
-        setActiveLabel(latestHistoricalPeriod(nextPeriods)?.label ?? "");
       } catch (reason) {
         if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "历史季度快照读取失败");
       } finally {
@@ -80,19 +78,17 @@ export function ReconciliationHistoryDashboard() {
 
   const historicalLatest = latestHistoricalPeriod(periods);
   const realtimeTrend = useMemo(() => {
-    if (!quarter || !rows.length) return null;
-    const accounted = rows.filter((row) => isSettled(row) || isUnsettled(row));
-    const settled = accounted.filter(isSettled).length;
+    if (!quarter || !display) return null;
     return {
       year: quarter.year,
       quarterNumber: quarter.quarter,
       trend: {
         quarter: quarter.label,
-        unsettledCustomers: accounted.length - settled,
-        reconciliationRate: settlementRate({ settled, unsettled: accounted.length - settled }),
+        unsettledCustomers: display.reconciliation.unsettled,
+        reconciliationRate: display.reconciliation.rate,
       },
     };
-  }, [quarter, rows]);
+  }, [quarter, display]);
   const trend = useMemo(() => {
     const historical = historicalTrend(periods);
     if (!historicalLatest || !realtimeTrend) return historical;
@@ -100,11 +96,16 @@ export function ReconciliationHistoryDashboard() {
       || (realtimeTrend.year === historicalLatest.year && realtimeTrend.quarterNumber > historicalLatest.quarter);
     return isLaterThanSnapshot ? [...historical, realtimeTrend.trend] : historical;
   }, [historicalLatest, periods, realtimeTrend]);
-  const activePeriod = periods.find((period) => period.label === activeLabel) ?? latestHistoricalPeriod(periods);
-  const sortedRegions = useMemo(
-    () => activePeriod ? sortHistoricalRegionsBySettlementRate(activePeriod.regions) : [],
-    [activePeriod],
-  );
+  // Use the existing region table for the current quarter as well. Sealed
+  // historical periods stay intact and are never overwritten with live rows.
+  const livePeriod: HistoricalPeriod | null = quarter && display ? {
+    year: quarter.year, quarter: quarter.quarter, label: `${quarter.label}（实时）`,
+    total: { customerTotal: display.metrics.total, settledCount: display.metrics.clear, unsettledCount: display.metrics.unclear, settlementRate: display.metrics.rate / 100 },
+    regions: display.regions.map((row, index) => ({ region: row.region, customerTotal: row.customerCount, settledCount: row.settledCount, unsettledCount: row.unsettledCount, settlementRate: row.rate / 100, sourceRow: index + 1 })),
+  } : null;
+  const regionPeriods = [...periods, ...(livePeriod ? [livePeriod] : [])].sort((a, b) => a.year - b.year || a.quarter - b.quarter);
+  const activePeriod = regionPeriods.find((period) => period.label === activeLabel) ?? livePeriod ?? latestHistoricalPeriod(periods);
+  const sortedRegions = activePeriod ? sortHistoricalRegionsBySettlementRate(activePeriod.regions) : [];
   useEffect(() => { regionTableRef.current?.scrollTo({ top: 0 }); }, [activePeriod?.label]);
   const regionsExpanded = expandedRegionsPeriod === activePeriod?.label;
   const latest = latestHistoricalPeriod(periods);
@@ -112,11 +113,11 @@ export function ReconciliationHistoryDashboard() {
   const unsettledDelta = latest && previous ? (latest.total.unsettledCount ?? 0) - (previous.total.unsettledCount ?? 0) : 0;
   const rateDelta = latest && previous ? (latest.total.settlementRate - previous.total.settlementRate) * 100 : 0;
 
-  if (loading) return <section className="history-dashboard" aria-busy="true"><p className="history-empty">正在读取 PostgreSQL 历史季度快照…</p></section>;
-  if (error) return <section className="history-dashboard dashboard-data-error" role="alert"><p className="history-empty">历史季度快照读取失败：{error}</p></section>;
-  if (!periods.length || !activePeriod) return <section className="history-dashboard"><p className="history-empty">暂无已封存的历史季度快照</p></section>;
+  if (loading && !livePeriod) return <section className="history-dashboard" aria-busy="true"><p className="history-empty">正在读取 PostgreSQL 历史季度快照…</p></section>;
+  if (error && !livePeriod) return <section className="history-dashboard dashboard-data-error" role="alert"><p className="history-empty">历史季度快照读取失败：{error}</p></section>;
+  if (!activePeriod) return <section className="history-dashboard"><p className="history-empty">暂无已封存的历史季度快照</p></section>;
   return <section className="history-dashboard" aria-label="历史对账情况">
     <article className="history-card history-trend-card"><header className="history-card-header"><div className="history-title"><span className="history-icon">⌁</span><h2>历史季度对清趋势</h2></div><div className="history-tags"><span className={unsettledDelta > 0 ? "up" : "down"}>{unsettledDelta > 0 ? "↑" : "↓"} 较上季度{unsettledDelta > 0 ? "增加" : "减少"}{Math.abs(unsettledDelta)}户</span><span className={rateDelta >= 0 ? "stable" : "down"}>✓ 较上季度 {rateDelta >= 0 ? "+" : ""}{rateDelta.toFixed(2)}个百分点</span></div></header><UnreconciledRiskChart data={trend} currentQuarter={realtimeTrend?.trend.quarter ?? latest?.label ?? ""} /></article>
-    <article className="history-card history-region-card"><header className="history-card-header"><div className="history-title"><span className="history-icon">▦</span><h2>历史各区域对清情况</h2></div><label className="history-quarter-select">季度<select value={activePeriod.label} onChange={(event) => setActiveLabel(event.target.value)} aria-label="选择历史区域对清季度">{periods.map((period) => <option value={period.label} key={period.label}>{period.label}</option>)}</select></label></header><p className="history-summary">{activePeriod.label}：对账客户 <b>{activePeriod.total.customerTotal}</b> 户，已对清 <b>{activePeriod.total.settledCount}</b> 户，未对清 <b>{activePeriod.total.unsettledCount ?? 0}</b> 户，对清率 <strong>{(activePeriod.total.settlementRate * 100).toFixed(1)}%</strong></p><div className="history-table" ref={regionTableRef}><table><thead><tr><th scope="col">区域</th><th scope="col">对账客户</th><th scope="col">已对清</th><th scope="col">未对清</th><th scope="col">对清率</th></tr></thead><tbody>{sortedRegions.map((item, index) => <tr className={!regionsExpanded && index >= 4 ? "mobile-collapsed-row" : ""} key={`${activePeriod.label}-${item.sourceRow}`}><td>{item.region}</td><td>{item.customerTotal}</td><td>{item.settledCount}</td><td className={item.unsettledCount ? "warn" : ""}>{item.unsettledCount}</td><td className="rate">{(item.settlementRate * 100).toFixed(1)}%</td></tr>)}</tbody></table></div>{sortedRegions.length > 4 ? <button type="button" className="history-mobile-expand" aria-expanded={regionsExpanded} onClick={() => setExpandedRegionsPeriod((value) => value === activePeriod.label ? null : activePeriod.label)}>{regionsExpanded ? `收起全部 ${sortedRegions.length} 个区域⌃` : `展开全部 ${sortedRegions.length} 个区域⌄`}</button> : null}</article>
+    <article className="history-card history-region-card"><header className="history-card-header"><div className="history-title"><span className="history-icon">▦</span><h2>历史各区域对清情况</h2></div><label className="history-quarter-select">季度<select value={activePeriod.label} onChange={(event) => setActiveLabel(event.target.value)} aria-label="选择历史区域对清季度">{regionPeriods.map((period) => <option value={period.label} key={period.label}>{period.label}</option>)}</select></label></header><p className="history-summary">{activePeriod.label}：对账客户 <b>{activePeriod.total.customerTotal}</b> 户，已对清 <b>{activePeriod.total.settledCount}</b> 户，未对清 <b>{activePeriod.total.unsettledCount ?? 0}</b> 户，对清率 <strong>{(activePeriod.total.settlementRate * 100).toFixed(1)}%</strong></p><div className="history-table" ref={regionTableRef}><table><thead><tr><th scope="col">区域</th><th scope="col">对账客户</th><th scope="col">已对清</th><th scope="col">未对清</th><th scope="col">对清率</th></tr></thead><tbody>{sortedRegions.map((item, index) => <tr className={!regionsExpanded && index >= 4 ? "mobile-collapsed-row" : ""} key={`${activePeriod.label}-${item.sourceRow}`}><td>{item.region}</td><td>{item.customerTotal}</td><td>{item.settledCount}</td><td className={item.unsettledCount ? "warn" : ""}>{item.unsettledCount}</td><td className="rate">{(item.settlementRate * 100).toFixed(1)}%</td></tr>)}</tbody></table></div>{sortedRegions.length > 4 ? <button type="button" className="history-mobile-expand" aria-expanded={regionsExpanded} onClick={() => setExpandedRegionsPeriod((value) => value === activePeriod.label ? null : activePeriod.label)}>{regionsExpanded ? `收起全部 ${sortedRegions.length} 个区域⌃` : `展开全部 ${sortedRegions.length} 个区域⌄`}</button> : null}</article>
   </section>;
 }

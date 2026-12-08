@@ -1,4 +1,4 @@
-FROM node:22
+FROM node:22@sha256:01b8b70140312dbece7b4b0a802eee55558165fbc2086ca3fd4dce66a5401c38
 
 WORKDIR /app
 
@@ -8,7 +8,7 @@ RUN npm ci
 
 # Copy project and build
 COPY . .
-RUN test -f .release/source-manifest.json && npm run build
+RUN test ! -e public/ledger_keys.json && test ! -e public/ledger_invoice_lookup.json && test -f .release/source-manifest.json && npm run build
 
 ENV NODE_ENV=production
 ENV WRANGLER_LOG_PATH=.wrangler/wrangler.log

@@ -36,6 +36,9 @@ export default defineConfig(async () => {
   const { cloudflare } = await import("@cloudflare/vite-plugin");
 
   return {
+    // Generated from ordinary presentation assets; private ledger originals
+    // never enter Vite's public copy path (including development serving).
+    publicDir: ".cache/public-assets",
     server: {
       // Explicitly bind the development runtime on all interfaces so the
       // application can also be reached through a container / Kubernetes port.

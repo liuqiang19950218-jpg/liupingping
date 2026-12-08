@@ -1,3 +1,5 @@
+> 2026-12-07现状说明：本文后续内容保留历史阶段证据。当前运行时和日常核对以 PostgreSQL 为权威，不再依赖 public JSON；最新工具、批次证明及安全首次导入见 [HISTORICAL_LEDGER_POSTGRES.md](HISTORICAL_LEDGER_POSTGRES.md)。旧文中的JSON运行时权威描述不适用于当前版本。
+
 # Ledger Runtime Audit（往来明细专项审计）
 
 Phase 2G.0/2G.1 往来明细全链路只读审计 + 落 PG。目标：回答"用户最初提供的所有年份/所有账套往来数据现在在哪里、是否完整进入 PostgreSQL"。

@@ -1,3 +1,4 @@
+import { requireAdmin, requireSameOrigin } from "../../../../../lib/server/auth/guard";
 import { replaceHistoricalLedger } from "../../../../../lib/server/ledger/historical-import";
 import { handleRouteError, readJsonBody, invalidInput } from "../../../../../lib/server/recon/errors";
 import type { LedgerSourceFile } from "../../../../../lib/server/ledger/ledger";
@@ -17,6 +18,8 @@ const corsHeaders = {
 // atomically flips active from the old version to the new one. Old versions
 // are never deleted. CURRENT_YEAR_QUARTER datasets are never touched.
 export async function POST(request: Request) {
+  try { await requireAdmin(request); requireSameOrigin(request); } catch (error) { return handleRouteError(error, {}); }
+
   try {
     const body = await readJsonBody(request);
     const sourceFiles = body.sourceFiles;
@@ -38,7 +41,7 @@ export async function POST(request: Request) {
         rows: item.rows as unknown[][],
       };
     });
-    const result = await replaceHistoricalLedger(files);
+    const result = await replaceHistoricalLedger(await requireAdmin(request), files);
     return Response.json(result, { status: 201, headers: corsHeaders });
   } catch (error) {
     return handleRouteError(error, corsHeaders);

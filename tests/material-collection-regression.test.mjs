@@ -13,7 +13,7 @@ test("material and effective-reply drilldowns render Chinese static UI text inst
   assert.doesNotMatch(dialog, /aria-label="\\u[0-9a-f]{4}/i);
   assert.doesNotMatch(source, /(?:aria-label|text)="\\u[0-9a-f]{4}/i);
   assert.match(source, /展示各类资料的收集完成情况及需重点跟进区域。/);
-  assert.match(source, /有效回函率 = 已有效回函客户数 ÷ 已对账客户数。/);
+  assert.match(source, /有效回函率 = 已盖章客户数 ÷ 应收集对账函客户数。/);
   assert.match(source, /title: `\$\{selection\.region\}\\u6709\\u6548\\u56de\\u51fd\\u660e\\u7ec6`/);
   assert.match(source, /positiveStatus: "\\u6709\\u6548\\u56de\\u51fd"/);
   assert.match(source, /negativeStatus: "\\u672a\\u6709\\u6548\\u56de\\u51fd"/);
@@ -31,7 +31,8 @@ test("material collection keeps independent SPD data separate and enables its ex
   assert.doesNotMatch(render, /if \(material\.kind !== "spd" && material\.kind !== "stock"\)/);
   assert.match(panel, /const sourceSheet = fromSpd \? spdSheet : sheet/);
   assert.match(panel, /const aliases = fromSpd \? spdFieldAliases\(material\) : material\.aliases/);
-  assert.match(panel, /isSpdCollected\(materialCell\(row, headers, aliases\)\)/);
+  assert.match(panel, /const sourceStatus = materialCell\(row, headers, aliases\)/);
+  assert.match(panel, /isSpdCollected\(sourceStatus\)/);
 });
 
 test("SPD drilldowns use only independent SPD columns while ordinary material drilldowns retain reconciliation columns", () => {

@@ -12,12 +12,13 @@ const corsHeaders = {
 
 export async function GET() {
   try {
-    const payload = versionPayload(metadata, process.env.BUILD_SHA);
+    const payload = versionPayload(metadata);
     // A dev artifact must not masquerade as a deployed release.
     if (payload.releaseStatus === "unreleased" && ["formal", "staging"].includes(process.env.ENVIRONMENT ?? "")) throw new Error("Unreleased artifact");
+    if (["formal", "staging"].includes(process.env.ENVIRONMENT ?? "") && process.env.ENVIRONMENT !== payload.environment) throw new Error("Artifact environment mismatch");
     return Response.json(payload, { headers: corsHeaders });
   } catch {
-    return Response.json({ sourceGitSha: null, buildTime: null, environment: metadata.environment, releaseId: null, buildSha: process.env.BUILD_SHA ?? null, releaseStatus: "invalid" }, { status: 503, headers: corsHeaders });
+    return Response.json({ sourceGitSha: null, sourceSha256: null, buildTime: null, environment: metadata.environment, releaseId: null, buildSha: null, releaseStatus: "invalid" }, { status: 503, headers: corsHeaders });
   }
 }
 

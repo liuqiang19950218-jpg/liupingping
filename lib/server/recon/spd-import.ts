@@ -1,3 +1,5 @@
+import type { AuthContext } from "../auth/context";
+import { withAdminTransaction } from "../auth/write-policy";
 // Phase 2H.1 backend B: import 独立 SPD 表 -> recon.spd_dashboard_rows (SPD-B).
 //
 // Legacy behavior reproduced (QuarterlyReconciliation.tsx importSpdSheet):
@@ -32,7 +34,7 @@ import {
   SPD_CONFIRMATION_HEADERS,
   SPD_INVENTORY_CONFIRMATION_HEADERS,
 } from "./remaining-imports-common";
-import { withPostgresTransaction } from "../../../db/postgres";
+
 import { invalidInput, notFound, conflict } from "./errors";
 
 const SEQ_HEADERS = ["序号"];
@@ -50,7 +52,7 @@ type SpdImportRow = {
   spdConfirmation: string | null;
   spdInventoryConfirmation: string | null;
   remark: string | null;
-  sourcePayload: unknown[];
+  sourcePayload: { source_row_index: number; row: unknown[] };
 };
 
 function parseRows(headers: string[], rows: unknown[][]): SpdImportRow[] {
@@ -84,7 +86,7 @@ function parseRows(headers: string[], rows: unknown[][]): SpdImportRow[] {
   });
 }
 
-export async function importQuarterSpdDashboard(
+export async function importQuarterSpdDashboard(auth: AuthContext,
   quarterCode: string,
   payload: { sourceFileName: string; headers: string[]; rows: unknown[][] },
 ): Promise<Record<string, unknown>> {
@@ -100,7 +102,7 @@ export async function importQuarterSpdDashboard(
   const normalized = parseRows(headers, rows);
   const sourceHash = sourceSha256(sourceFileName, headers, rows);
 
-  return withPostgresTransaction(async (client) => {
+  return withAdminTransaction(auth, async (client) => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
       `remaining-imports:${quarterCode}:spd`,
     ]);
@@ -147,8 +149,11 @@ export async function importQuarterSpdDashboard(
     const reconRows = await loadQuarterReconciliations(client, quarterId);
     const { byKey, ambiguousKeys } = indexByMatchKey(reconRows);
 
-    // Atomic whole-sheet replace: delete old quarter rows, insert new ones.
-    await client.query(`DELETE FROM recon.spd_dashboard_rows WHERE quarter_id = $1`, [quarterId]);
+    // Retain every replaced row and its preimage in the same transaction.
+    await client.query(`INSERT INTO recon.auth_audit_logs(actor_account_id,action,target_session_id,result,details)
+      SELECT $2,'SPD_REPLACE_SOFT_DELETE',$3,'success',jsonb_build_object('table','spd_dashboard_rows','snapshot',to_jsonb(s),'reason','sheet_replaced')
+      FROM recon.spd_dashboard_rows s WHERE quarter_id=$1 AND deleted_at IS NULL`, [quarterId, auth.accountId, auth.sessionId]);
+    await client.query("UPDATE recon.spd_dashboard_rows SET deleted_at=clock_timestamp(),deleted_by_account_id=$2,deleted_reason='sheet_replaced' WHERE quarter_id=$1 AND deleted_at IS NULL", [quarterId, auth.accountId]);
 
     const CHUNK = 500;
     for (let i = 0; i < normalized.length; i += CHUNK) {
@@ -194,7 +199,7 @@ export async function importQuarterSpdDashboard(
             spd_confirmation_raw, spd_inventory_confirmation_raw, remark,
             source_payload, reconciliation_id, source_batch_id)
          VALUES ${values.join(", ")}
-         ON CONFLICT (quarter_id, source_row_key) DO NOTHING`,
+         ON CONFLICT (quarter_id, source_row_key) WHERE deleted_at IS NULL DO NOTHING`,
         params,
       );
     }
@@ -202,7 +207,7 @@ export async function importQuarterSpdDashboard(
     // Post-import independent validation inside the same transaction.
     const check = await client.query(
       `SELECT count(*)::int AS count, count(DISTINCT source_row_key)::int AS distinct_keys
-       FROM recon.spd_dashboard_rows WHERE quarter_id = $1`,
+       FROM recon.spd_dashboard_rows WHERE quarter_id = $1 AND deleted_at IS NULL`,
       [quarterId],
     );
     const c = check.rows[0];

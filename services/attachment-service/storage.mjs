@@ -1,4 +1,4 @@
-import { access, mkdir, opendir, readFile, stat, statfs, unlink, writeFile } from "node:fs/promises";
+import { access, mkdir, opendir, readFile, stat, statfs, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
@@ -58,7 +58,6 @@ export function createAttachmentStorage(root, { thresholds = DEFAULT_STORAGE_THR
       try {
         await writeFile(target, bytes, { flag: "wx" });
       } catch (error) {
-        await unlink(target).catch(() => undefined);
         throw error;
       }
       return key;
@@ -87,14 +86,8 @@ export function createAttachmentStorage(root, { thresholds = DEFAULT_STORAGE_THR
       return createReadStream(pathFor(key));
     },
     async remove(key) {
-      const target = pathFor(key);
-      try {
-        await unlink(target);
-        return true;
-      } catch (error) {
-        if (error && typeof error === "object" && error.code === "ENOENT") return false;
-        throw error;
-      }
+      pathFor(key);
+      throw new Error("Physical attachment deletion is disabled; use V3 audited soft deletion");
     },
   };
 }

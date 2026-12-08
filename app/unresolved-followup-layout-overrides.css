@@ -411,3 +411,59 @@
   color: #fff;
   text-shadow: 0 0 12px rgba(86, 196, 255, .7);
 }
+
+/* Regional overdue cards flow by row; retain the existing phone navigation. */
+@media (min-width: 761px) {
+  .uf-page > .uf-region-grid,
+  .uf-page .uf-region-grid > .uf-region,
+  .uf-page .uf-region-body,
+  .uf-page .uf-region-body > aside,
+  .uf-page .uf-region-customers {
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    align-self: start;
+  }
+
+  .uf-page .uf-region-body { align-items: start; }
+
+  .uf-page .uf-region-customers .uf-overdue-slider {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .uf-page .uf-region-customers .uf-card-scroll { display: none; }
+
+  .uf-page .uf-region-customers .uf-overdue-cards {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+    grid-template-rows: none;
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-auto-rows: auto;
+    align-items: start;
+    gap: 12px;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    overflow: visible !important;
+    scroll-snap-type: none;
+  }
+
+  .uf-page .uf-region-customers .uf-customer-card {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 0;
+    margin: 0;
+  }
+
+  .uf-page .uf-region-customers .uf-customer-card strong,
+  .uf-page .uf-region-customers .uf-customer-card > span {
+    min-width: 0;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+  }
+}

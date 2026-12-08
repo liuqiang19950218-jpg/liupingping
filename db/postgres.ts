@@ -1,8 +1,11 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client } from "pg";
 
-type PostgresDb = ReturnType<typeof drizzle>;
 type PostgresClient = Client;
+function createPostgresDb(client: PostgresClient) {
+  return drizzle(client);
+}
+type PostgresDb = ReturnType<typeof createPostgresDb>;
 
 export type PostgresHealth = {
   configured: boolean;
@@ -59,7 +62,7 @@ export async function withPostgresClient<T>(
 export async function withPostgresDb<T>(
   callback: (db: PostgresDb, client: PostgresClient) => Promise<T>,
 ) {
-  return withPostgresClient((client) => callback(drizzle(client), client));
+  return withPostgresClient((client) => callback(createPostgresDb(client), client));
 }
 
 // Explicit BEGIN / COMMIT / ROLLBACK wrapper for multi-statement write

@@ -36,7 +36,6 @@ export function handleRouteError(error: unknown, headers: CorsHeaders) {
       { status: error.status, headers },
     );
   }
-  console.error("[write-api] unhandled error:", error);
   const sanitized = sanitizePostgresError(error);
   console.error("[write-api] sanitized:", sanitized);
   return Response.json(

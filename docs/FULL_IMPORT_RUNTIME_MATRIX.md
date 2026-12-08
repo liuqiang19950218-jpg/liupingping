@@ -1,3 +1,5 @@
+> 2026-12-07现状说明：本文后续内容保留历史阶段证据。当前运行时和日常核对以 PostgreSQL 为权威，不再依赖 public JSON；最新工具、批次证明及安全首次导入见 [HISTORICAL_LEDGER_POSTGRES.md](HISTORICAL_LEDGER_POSTGRES.md)。旧文中的JSON运行时权威描述不适用于当前版本。
+
 # Full Import Runtime Matrix
 
 Phase 2G.0 全系统上传 / 导入 / 替换 / 文件写入入口总审计。只读审计，无写入。

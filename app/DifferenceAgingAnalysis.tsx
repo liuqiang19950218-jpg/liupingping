@@ -1,42 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { CockpitRow } from "./cockpit-data";
-import { formatDifferenceCategoryLabel } from "../lib/ui-business-labels.mjs";
-
-export type AgingLevel = "normal" | "attention" | "highAttention" | "highRisk";
-
-export type DifferenceAgingDetail = {
-  id: string;
-  reconciliationId: string;
-  quarter: string;
-  accountSet: string;
-  accountSetId: string;
-  customer: string;
-  customerId: string;
-  region: string;
-  invoiceNo: string;
-  invoiceId: string;
-  invoiceDate: string;
-  agingDays: number;
-  differenceAmount: number;
-  differenceReason: string;
-  reconciliationStatus: string;
-  owner: string;
-  ownerId: string;
-  followStatus: string;
-};
-
-export type AgingBucket = {
-  level: AgingLevel;
-  label: string;
-  status: string;
-  amount: number;
-  percentage: number;
-  customerCount: number;
-  invoiceCount: number;
-  details: DifferenceAgingDetail[];
-};
+import { agingScopeSummary } from "../lib/detail-scope-summary";
 
 type CustomerDifferenceGroup = {
   key: string;
@@ -52,96 +17,9 @@ type CustomerDifferenceGroup = {
   invoices: DifferenceAgingDetail[];
 };
 
-const DEFINITION: Array<Pick<AgingBucket, "level" | "label" | "status">> = [
-  { level: "normal", label: "≤90天", status: "正常" },
-  { level: "attention", label: "91–180天", status: "关注" },
-  { level: "highAttention", label: "181–365天", status: "重点关注" },
-  { level: "highRisk", label: ">365天", status: "高风险" },
-];
-
+import { withinAgingLevel, type AgingLevel, type AgingBucket, type DifferenceAgingDetail } from "../lib/difference-aging-data";
+export { buildDifferenceAgingBuckets, getAgingLevel, quarterEndDate, type AgingLevel, type AgingBucket, type DifferenceAgingDetail } from "../lib/difference-aging-data";
 const ALL = "全部";
-
-export const getAgingLevel = (days: number): AgingLevel => {
-  if (days <= 90) return "normal";
-  if (days <= 180) return "attention";
-  if (days <= 365) return "highAttention";
-  return "highRisk";
-};
-
-const withinAgingLevel = (days: number, level: AgingLevel) =>
-  getAgingLevel(days) === level;
-
-const parseDate = (value: string) => {
-  const matched = String(value).match(/(19|20)\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}/);
-  if (!matched) return null;
-  const parts = matched[0].match(/\d+/g);
-  if (!parts || parts.length < 3) return null;
-  const date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-  return Number.isNaN(date.getTime()) ? null : date;
-};
-
-const normalizeDate = (value: string) => {
-  const parsed = parseDate(value);
-  if (!parsed) return value || "—";
-  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}-${String(parsed.getDate()).padStart(2, "0")}`;
-};
-
-export const quarterEndDate = (quarter: string) => {
-  const match = String(quarter).match(/(20\d{2}).*?([1-4])/);
-  if (!match) return null;
-  return new Date(Number(match[1]), Number(match[2]) * 3, 0);
-};
-
-export const buildDifferenceAgingBuckets = (rows: CockpitRow[], quarter: string) => {
-  const cutoff = quarterEndDate(quarter);
-  const details: DifferenceAgingDetail[] = cutoff
-    ? rows.flatMap((row) =>
-        (row.differenceInvoices ?? []).flatMap((invoice, index) => {
-          const invoiceDate = parseDate(invoice.date);
-          if (!invoiceDate) return [];
-          const agingDays = Math.max(0, Math.floor((cutoff.getTime() - invoiceDate.getTime()) / 86400000));
-          const invoiceNo = String(invoice.invoice ?? "").trim();
-          return [{
-            id: `${row.id}-${invoice.category}-${invoiceNo}-${index}`,
-            reconciliationId: row.id,
-            quarter: row.quarter,
-            accountSet: row.accountSet,
-            accountSetId: row.accountSet,
-            customer: row.customer,
-            customerId: row.id,
-            region: row.region,
-            invoiceNo,
-            invoiceId: `${row.id}-${invoiceNo}`,
-            invoiceDate: normalizeDate(invoice.date),
-            agingDays,
-            differenceAmount: Math.abs(invoice.amount),
-            // Prefer the invoice-level 差额说明 from quarterly details. If it has
-            // not been filled in, retain the original invoice difference category
-            // (在途、退票、丢票、仪器设备、其他等) as the business fallback.
-            differenceReason: String(invoice.note ?? "").trim() || formatDifferenceCategoryLabel(invoice.category),
-            reconciliationStatus: !row.filled ? "未对账" : row.cleared ? "已对清" : "未对清",
-            owner: row.owner,
-            ownerId: row.owner,
-            followStatus: row.followStatus,
-          }];
-        }),
-      )
-    : [];
-  const total = details.reduce((sum, item) => sum + item.differenceAmount, 0);
-  return DEFINITION.map((definition) => {
-    const grouped = details.filter((detail) => withinAgingLevel(detail.agingDays, definition.level));
-    const amount = grouped.reduce((sum, item) => sum + item.differenceAmount, 0);
-    return {
-      ...definition,
-      amount,
-      percentage: total ? Number(((amount / total) * 100).toFixed(1)) : 0,
-      customerCount: new Set(grouped.map((item) => `${item.accountSetId}__${item.customerId}`)).size,
-      invoiceCount: new Set(grouped.map((item) => item.invoiceId || `${item.accountSetId}__${item.customerId}__${item.invoiceNo}`)).size,
-      details: grouped,
-    } satisfies AgingBucket;
-  });
-};
-
 type CardProps = { buckets: AgingBucket[]; onOpen: (bucket: AgingBucket) => void; formatAmount: (amount: number) => string };
 
 export function DifferenceAgingAnalysisCard({ buckets, onOpen, formatAmount }: CardProps) {
@@ -151,8 +29,8 @@ export function DifferenceAgingAnalysisCard({ buckets, onOpen, formatAmount }: C
     <div className="aging-list" aria-label="差额账龄分析">
       {buckets.map((bucket) => {
         const width = maxAmount ? Math.max((bucket.amount / maxAmount) * 100, bucket.amount ? 3 : 0) : 0;
-        return <button className={`aging-row ${bucket.level}`} key={bucket.level} type="button" onClick={() => bucket.details.length && onOpen(bucket)} disabled={!bucket.details.length} title={bucket.details.length ? `${bucket.label}：点击查看总表明细` : "当前账龄区间暂无差额明细"}>
-          <span className="aging-name"><strong>{bucket.label}</strong><i>{bucket.status}</i></span>
+        return <button className={`aging-row ${bucket.level}`} key={bucket.level} type="button" onClick={() => onOpen(bucket)} title={bucket.customerCount ? `${bucket.label}：点击查看总表明细` : "当前账龄区间暂无差额明细"}>
+          <span className="aging-name"><strong>{bucket.label}</strong><i>{bucket.status} · {bucket.customerCount}家客户</i></span>
           <span className="aging-track"><span style={{ width: `${width}%` }} /></span>
           <span className="aging-amount">{formatAmount(bucket.amount)}</span>
           <span className="aging-percent">{bucket.percentage.toFixed(1)}%</span>
@@ -185,7 +63,7 @@ function groupByCustomer(details: DifferenceAgingDetail[]): CustomerDifferenceGr
   return [...groups.values()].map((group) => ({ ...group, invoiceCount: new Set(group.invoices.map((invoice) => invoice.invoiceId || invoice.invoiceNo)).size, invoices: [...group.invoices].sort((a, b) => b.agingDays - a.agingDays || b.differenceAmount - a.differenceAmount) })).sort((a, b) => b.maxAgingDays - a.maxAgingDays || b.totalDifferenceAmount - a.totalDifferenceAmount);
 }
 
-type DrawerProps = { bucket: AgingBucket; onClose: () => void; onOpenReconciliation: (detail: DifferenceAgingDetail) => void; formatAmount: (amount: number) => string };
+type DrawerProps = { detailLabel: string; bucket: AgingBucket; onClose: () => void; onOpenReconciliation: (detail: DifferenceAgingDetail) => void; formatAmount: (amount: number) => string };
 
 export function AgingDetailDrawer({ bucket, onClose, onOpenReconciliation, formatAmount }: DrawerProps) {
   const [accountSet, setAccountSet] = useState(ALL);
@@ -199,6 +77,7 @@ export function AgingDetailDrawer({ bucket, onClose, onOpenReconciliation, forma
   const options = (key: keyof Pick<DifferenceAgingDetail, "accountSet" | "region" | "owner" | "differenceReason">) => [...new Set(bucket.details.map((item) => item[key]).filter(Boolean))];
   const details = useMemo(() => bucket.details.filter((item) => withinAgingLevel(item.agingDays, bucket.level)).filter((item) => accountSet === ALL || item.accountSet === accountSet).filter((item) => region === ALL || item.region === region).filter((item) => owner === ALL || item.owner === owner).filter((item) => reason === ALL || item.differenceReason === reason).filter((item) => !customer.trim() || item.customer.includes(customer.trim())).sort((a, b) => b.agingDays - a.agingDays || b.differenceAmount - a.differenceAmount), [bucket, accountSet, region, owner, reason, customer]);
   const groups = useMemo(() => groupByCustomer(details), [details]);
+  const scopeSummary = agingScopeSummary(bucket);
   const total = details.reduce((sum, item) => sum + item.differenceAmount, 0);
   const average = details.length ? Math.round(details.reduce((sum, item) => sum + item.agingDays, 0) / details.length) : 0;
   const pageSize = 10;
@@ -209,7 +88,7 @@ export function AgingDetailDrawer({ bucket, onClose, onOpenReconciliation, forma
   const toggle = (key: string) => setExpanded((current) => { const next = new Set(current); next.has(key) ? next.delete(key) : next.add(key); return next; });
   const toggleAllInvoices = (key: string) => setShowAllInvoices((current) => { const next = new Set(current); next.has(key) ? next.delete(key) : next.add(key); return next; });
   if (details.some((item) => !withinAgingLevel(item.agingDays, bucket.level)) && process.env.NODE_ENV !== "production") console.warn("[DifferenceAging] Invalid aging detail", details.filter((item) => !withinAgingLevel(item.agingDays, bucket.level)));
-  if (Math.abs(total - bucket.amount) > 100 && accountSet === ALL && region === ALL && owner === ALL && reason === ALL && !customer.trim() && process.env.NODE_ENV !== "production") console.warn("[DifferenceAging] Amount mismatch", { bucket: bucket.amount, drawer: total });
+  if (Math.abs(total - scopeSummary.ownAmount) > 100 && accountSet === ALL && region === ALL && owner === ALL && reason === ALL && !customer.trim() && process.env.NODE_ENV !== "production") console.warn("[DifferenceAging] Amount mismatch", { bucket: bucket.amount, drawer: total });
   const earliest = bucket.level === "highRisk" && details.length ? [...details].sort((a, b) => a.invoiceDate.localeCompare(b.invoiceDate))[0] : null;
   return <div className="cockpit-modal aging-drawer-overlay" role="presentation" onMouseDown={onClose}>
     <section className="cockpit-detail-dialog aging-detail-dialog" role="dialog" aria-modal="true" aria-label={`${bucket.label}差额总表`} onMouseDown={(event) => event.stopPropagation()}>
