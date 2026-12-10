@@ -32,12 +32,14 @@ const auth = await import("../lib/server/auth/accounts.ts");
 const loginRoute = await import("../app/api/auth/login/route.ts");
 const passwordRoute = await import("../app/api/auth/password/route.ts");
 const state = globalThis.__r44auth;
-const ordinaryPassword = "preserved-v3-test-password";
-const ordinaryHash = await pwd.hashPassword(ordinaryPassword);
-const saltHash = await hashInitialPassword("REGION_YANCHENG", "123456");
+const initialPassword = "123456";
+const initialHashes = new Map();
+for (const [accountId] of [["ADMIN", "管理员"], ...ctx.REGION_ACCOUNTS]) {
+  initialHashes.set(accountId, await hashInitialPassword(accountId, initialPassword));
+}
 for (const [account_id, account_name] of [["ADMIN", "管理员"], ...ctx.REGION_ACCOUNTS, ["REGION_ANHUI", "安徽"]]) state.rows.set(account_id, {
   account_id, account_name, account_type: account_id === "ADMIN" ? "ADMIN_ACCOUNT" : "REGION_ACCOUNT", region_name: account_id === "ADMIN" ? null : account_name,
-  password_hash: account_id === "REGION_YANCHENG" ? saltHash : ordinaryHash, active: true, session_limit: 7,
+  password_hash: initialHashes.get(account_id) ?? null, active: account_id !== "REGION_ANHUI", session_limit: 7,
 });
 state.query = async (sql, params = []) => {
   state.queries.push({ sql, params });
@@ -65,38 +67,46 @@ state.query = async (sql, params = []) => {
 };
 const login = (accountId, password) => loginRoute.POST(new Request("http://fixture.test/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ accountId, password }) }));
 
-test("R4.4: Chinese 盐城 login with approved initial password yields REGION_ACCOUNT and 盐城 scope using salted system-compatible hash", async () => {
-  assert.equal(await pwd.verifyPassword("123456", saltHash), true);
-  assert.notEqual(saltHash, await hashInitialPassword("REGION_YANCHENG", "123456"));
-  assert.equal(await pwd.verifyPassword("wrong", saltHash), false);
-  const response = await login("盐城", "123456");
+test("R4.4: all 15 accounts use the same initial password rule and independently salted hashes", async () => {
+  assert.equal(initialHashes.size, 15);
+  assert.equal(new Set(initialHashes.values()).size, 15);
+  for (const [accountId, hash] of initialHashes) {
+    assert.match(hash, /^scrypt\$16384\$8\$1\$/);
+    assert.equal(await pwd.verifyPassword(initialPassword, hash), true, accountId);
+    assert.equal(await pwd.verifyPassword("wrong", hash), false, accountId);
+    assert.equal(await pwd.verifyPassword(initialPassword, await hashInitialPassword(accountId, initialPassword)), true);
+    assert.equal(await pwd.verifyPassword("other-long-password", await hashInitialPassword(accountId, "other-long-password")), true);
+    await assert.rejects(hashInitialPassword(accountId, "12345"));
+  }
+  const response = await login("盐城", initialPassword);
   assert.equal(response.status, 200);
   const { user } = await response.json();
   assert.equal(user.accountId, "REGION_YANCHENG"); assert.equal(user.name, "盐城"); assert.equal(user.accountType, "REGION_ACCOUNT"); assert.deepEqual(user.regionScope, { kind: "SELECTED", regions: ["盐城"] });
   assert.ok(response.headers.get("set-cookie").includes("HttpOnly; SameSite=Strict"));
-  await assert.rejects(hashInitialPassword("REGION_NANJING", "123456"));
-  await assert.rejects(hashInitialPassword("REGION_YANCHENG", "other-long-password"));
   await assert.rejects(pwd.hashPassword("123456"));
 });
 
 test("R4.4: retired 安徽 and REGION_ANHUI rejected before DB even if an old credential remains active; old session invalid", async () => {
   const before = state.queries.length;
-  for (const name of ["安徽", "REGION_ANHUI", " region_anhui "]) assert.equal((await login(name, ordinaryPassword)).status, 401);
+  for (const name of ["安徽", "REGION_ANHUI", " region_anhui "]) assert.equal((await login(name, initialPassword)).status, 401);
   assert.equal(state.queries.length, before);
   assert.equal(ctx.accountRegion("REGION_ANHUI"), null);
   state.sessions.push({ account_id: "REGION_ANHUI", token_hash: pwd.tokenHash("old-anhui-token"), session_id: "old-anhui", revoked: false });
   assert.equal(await auth.readAuthContext("recon_session=old-anhui-token"), null);
 });
 
-test("R4.4: other thirteen region accounts and ADMIN preserve credentials, Chinese mapping and session limits", async () => {
-  for (const [accountId, name] of [["ADMIN", "管理员"], ...ctx.REGION_ACCOUNTS.filter(([id]) => id !== "REGION_YANCHENG")]) {
-    const response = await login(name, ordinaryPassword); assert.equal(response.status, 200, accountId);
-    assert.equal((await response.json()).user.accountId, accountId);
-    assert.equal(state.rows.get(accountId).password_hash, ordinaryHash);
+test("R4.4: all 15 accounts accept the common initial password with unchanged mapping and session limits", async () => {
+  for (const [accountId, name] of [["ADMIN", "管理员"], ...ctx.REGION_ACCOUNTS]) {
+    const response = await login(name, initialPassword); assert.equal(response.status, 200, accountId);
+    const body = await response.json();
+    assert.equal(body.user.accountId, accountId);
+    assert.equal(response.headers.get("location"), null);
+    assert.equal(body.user.mustChangePassword, undefined);
+    assert.equal(state.rows.get(accountId).password_hash, initialHashes.get(accountId));
   }
   const row = state.rows.get("REGION_NANJING"); row.session_limit = 5;
-  while (state.sessions.filter(session => session.account_id === row.account_id && !session.revoked).length < 5) assert.equal((await login("南京", ordinaryPassword)).status, 200);
-  const result = await auth.loginAccount("南京", ordinaryPassword, null, null);
+  while (state.sessions.filter(session => session.account_id === row.account_id && !session.revoked).length < 5) assert.equal((await login("南京", initialPassword)).status, 200);
+  const result = await auth.loginAccount("南京", initialPassword, null, null);
   assert.deepEqual(result, { ok: false, reason: "SESSION_LIMIT" });
 });
 

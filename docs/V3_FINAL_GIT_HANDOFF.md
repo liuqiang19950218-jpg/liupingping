@@ -16,7 +16,7 @@ Git、Node.js 22 最新维护版本（至少 22.15）、npm、PostgreSQL 16，�
 
 `.env.example` 为配置项索引，不是可直接运行的凭据。`DATABASE_URL` 由数据库管理员提供最小权限应用账号；迁移使用独立授权身份，应用账号不能兼任迁移管理员。附件服务使用共享的高熵 `ATTACHMENT_SERVICE_TOKEN`、私有 `ATTACHMENT_SERVICE_URL` 和持久化 `ATTACHMENT_STORAGE_ROOT`。凭据由授权保管人通过安全渠道交付，不能写入文档、命令行参数、Git、镜像或日志。运行时秘密保存在源码目录以外，按实际 Worker/容器入口注入；不要假设简单 env_file 就能覆盖所有 Worker 绑定。
 
-初始化账号使用 `scripts/initialize-account-password.mjs`：明确 DATABASE_URL 与 RECON_ACCOUNT_ID 后从受保护 stdin 输入密码；脚本只初始化 password_hash IS NULL 的活动账号，拒绝覆盖既有密码。普通账号遵守既有密码长度要求；盐城保留已审批的首次初始化例外，具体初始值由授权保管人提供，不在文档重印。不能重置现有 15 个账号，不得批量重跑初始化替代账号迁移。
+初始化账号使用 `scripts/initialize-account-password.mjs`：明确 DATABASE_URL 与 RECON_ACCOUNT_ID 后从受保护 stdin 输入密码；15 个共享账号（14 个区域账号及 ADMIN）统一使用初始密码 `123456`、相同的 6 至 1024 位初始化校验及 scrypt 加盐哈希。脚本只初始化 password_hash IS NULL 的活动账号，拒绝覆盖既有密码；不强制首次登录改密，保留主动改密功能。不能重置现有 15 个账号，不得批量重跑初始化替代账号迁移。
 
 ## 迁移与数据保护
 
