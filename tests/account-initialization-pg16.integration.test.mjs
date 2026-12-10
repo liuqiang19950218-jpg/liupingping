@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { scryptSync, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { dirname, resolve } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "pg";
+import ts from "typescript";
 
 const urlText = process.env.V3_ACCOUNT_INIT_TEST_DATABASE_URL;
 const accounts = [
@@ -17,6 +21,7 @@ const accounts = [
   ["ADMIN", null],
 ];
 const script = fileURLToPath(new URL("../scripts/initialize-account-password.mjs", import.meta.url));
+const root = fileURLToPath(new URL("..", import.meta.url)).replaceAll("\\", "/");
 
 function verify(password, stored) {
   const [algorithm, cost, blockSize, parallelization, saltText, keyText] = stored.split("$");
@@ -51,6 +56,7 @@ test("isolated PG16 initializes all 15 accounts, preserves mapping and rolls bac
   const url = new URL(urlText);
   assert.equal(url.hostname, "127.0.0.1");
   assert.equal(url.pathname, "/v3_account_init_ci_test");
+  const priorDatabaseUrl = process.env.DATABASE_URL;
   const client = new Client({ connectionString: urlText });
   await client.connect();
   let created = false;
@@ -61,8 +67,10 @@ test("isolated PG16 initializes all 15 accounts, preserves mapping and rolls bac
     assert.equal(identity.schema_exists, false, "test database must be empty");
     await client.query("CREATE SCHEMA recon");
     created = true;
-    await client.query("CREATE TABLE recon.auth_accounts (account_id text PRIMARY KEY, account_name text NOT NULL, account_type text NOT NULL, region_name text, active boolean NOT NULL, password_hash text, password_changed_at timestamptz, updated_at timestamptz)");
+    await client.query("CREATE TABLE recon.auth_accounts (account_id text PRIMARY KEY, account_name text NOT NULL, account_type text NOT NULL, region_name text, active boolean NOT NULL, session_limit int NOT NULL DEFAULT 7, password_hash text, password_changed_at timestamptz, updated_at timestamptz)");
     await client.query("CREATE TABLE recon.auth_audit_logs (actor_account_id text, action text, target_account_id text, result text, details jsonb)");
+    await client.query("CREATE TABLE recon.auth_login_attempts (account_id text, ip_address inet, succeeded boolean, attempted_at timestamptz NOT NULL DEFAULT now())");
+    await client.query("CREATE TABLE recon.auth_sessions (id bigserial PRIMARY KEY, account_id text, token_hash text, expires_at timestamptz, ip_address inet, user_agent text, created_at timestamptz NOT NULL DEFAULT now(), revoked_at timestamptz, revoked_reason text)");
     for (const [id, name] of accounts) await client.query("INSERT INTO recon.auth_accounts(account_id,account_name,account_type,region_name,active) VALUES($1,$2,$3,$4,true)", [id, name ?? "管理员", id === "ADMIN" ? "ADMIN_ACCOUNT" : "REGION_ACCOUNT", name]);
     await client.query("INSERT INTO recon.auth_accounts(account_id,account_name,account_type,region_name,active) VALUES('REGION_ANHUI','安徽','REGION_ACCOUNT','安徽',false)");
 
@@ -88,11 +96,43 @@ test("isolated PG16 initializes all 15 accounts, preserves mapping and rolls bac
       hashes.push(row.password_hash);
     }
     assert.equal(new Set(hashes).size, 15);
-    assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.auth_audit_logs")).rows[0].n, 15);
+    assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.auth_audit_logs WHERE action='INITIAL_PASSWORD'")).rows[0].n, 15);
+
+    registerHooks({
+      resolve(specifier, context, next) {
+        if (specifier.startsWith(".") && context.parentURL?.startsWith("file:")) {
+          const path = resolve(dirname(fileURLToPath(context.parentURL)), specifier);
+          for (const suffix of ["", ".ts", ".mjs"]) if (existsSync(path + suffix)) return { url: pathToFileURL(path + suffix).href, shortCircuit: true };
+        }
+        return next(specifier, context);
+      },
+      load(url, context, next) {
+        const path = url.startsWith("file:") ? fileURLToPath(url).replaceAll("\\", "/") : "";
+        if (path.endsWith(".ts") && path.startsWith(root)) return { format: "module", shortCircuit: true, source: ts.transpileModule(readFileSync(path, "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText };
+        return next(url, context);
+      },
+    });
+    process.env.DATABASE_URL = urlText;
+    const auth = await import("../lib/server/auth/accounts.ts");
+    for (const [id, name] of accounts) {
+      const login = await auth.loginAccount(id, "123456", null, null);
+      assert.equal(login.ok, true, id);
+      assert.equal(login.user.accountId, id);
+      assert.equal(login.user.regionScope.kind, id === "ADMIN" ? "ALL" : "SELECTED");
+      if (id !== "ADMIN") assert.deepEqual(login.user.regionScope.regions, [name]);
+      assert.equal((await auth.loginAccount(id, "wrong", null, null)).ok, false, id);
+    }
+    const yanchengLogin = await auth.loginAccount("REGION_YANCHENG", "123456", null, null);
+    assert.equal(yanchengLogin.ok, true);
+    await auth.changeOwnPassword(yanchengLogin.user, "123456", "changed-yancheng-password");
+    assert.equal((await auth.loginAccount("REGION_YANCHENG", "123456", null, null)).ok, false);
+    assert.equal((await auth.loginAccount("REGION_YANCHENG", "changed-yancheng-password", null, null)).ok, true);
+    assert.equal((await auth.loginAccount("REGION_NANJING", "123456", null, null)).ok, true);
+    const changedHash = (await client.query("SELECT password_hash FROM recon.auth_accounts WHERE account_id='REGION_YANCHENG'")).rows[0].password_hash;
     const repeated = await initialize(urlText, "REGION_YANCHENG");
     assert.notEqual(repeated.code, 0);
-    assert.equal((await client.query("SELECT password_hash FROM recon.auth_accounts WHERE account_id='REGION_YANCHENG'")).rows[0].password_hash, byId.get("REGION_YANCHENG").password_hash);
-    assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.auth_audit_logs")).rows[0].n, 15);
+    assert.equal((await client.query("SELECT password_hash FROM recon.auth_accounts WHERE account_id='REGION_YANCHENG'")).rows[0].password_hash, changedHash);
+    assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.auth_audit_logs WHERE action='INITIAL_PASSWORD'")).rows[0].n, 15);
 
     await client.query("UPDATE recon.auth_accounts SET password_hash=NULL WHERE account_id='REGION_YANCHENG'");
     await client.query("CREATE FUNCTION recon.reject_init_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'forced audit failure'; END $$");
@@ -101,8 +141,10 @@ test("isolated PG16 initializes all 15 accounts, preserves mapping and rolls bac
     assert.notEqual(failed.code, 0);
     assert.match(failed.stderr, /forced audit failure/);
     assert.equal((await client.query("SELECT password_hash FROM recon.auth_accounts WHERE account_id='REGION_YANCHENG'")).rows[0].password_hash, null);
-    assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.auth_audit_logs")).rows[0].n, 15);
+    assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.auth_audit_logs WHERE action='INITIAL_PASSWORD'")).rows[0].n, 15);
   } finally {
+    if (priorDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = priorDatabaseUrl;
     if (created) await client.query("DROP SCHEMA recon CASCADE");
     await client.end();
   }
