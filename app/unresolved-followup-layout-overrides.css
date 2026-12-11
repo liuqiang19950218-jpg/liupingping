@@ -467,3 +467,65 @@
     white-space: normal;
   }
 }
+
+/* Keep the administrator's regional tracker at three visible card rows. */
+@media (min-width: 761px) {
+  .uf-page .uf-region-grid > .uf-admin-overdue-tracker {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: 620px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .uf-page .uf-admin-overdue-tracker .uf-region-body {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    align-self: stretch;
+    align-items: stretch;
+    overflow: hidden;
+  }
+
+  .uf-page .uf-admin-overdue-tracker .uf-region-body > aside {
+    min-height: 0;
+    align-self: stretch;
+    align-content: start;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .uf-page .uf-admin-overdue-tracker .uf-region-customers {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    align-self: stretch;
+    overflow: hidden;
+  }
+
+  .uf-page .uf-admin-overdue-tracker .uf-overdue-slider {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .uf-page .uf-admin-overdue-tracker .uf-overdue-cards {
+    box-sizing: border-box;
+    grid-auto-rows: 148px;
+    align-content: start;
+    height: 468px;
+    max-height: 468px;
+    padding-right: 4px;
+    padding-bottom: 0;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    scrollbar-gutter: stable;
+  }
+
+  .uf-page .uf-admin-overdue-tracker .uf-customer-card {
+    height: 148px;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+}
