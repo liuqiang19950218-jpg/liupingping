@@ -1103,7 +1103,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
         </footer>
       </section>
       <section className="uf-grid uf-region-grid">
-        <article className="uf-card uf-region uf-mobile-region-tracker">
+        <article className={`uf-card uf-region uf-mobile-region-tracker${isAdmin ? " uf-admin-overdue-tracker" : ""}`}>
           <header>
             <div>
               <p>超期客户区域跟踪</p>
