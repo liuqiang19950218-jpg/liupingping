@@ -1,0 +1,497 @@
+/* V3 desktop presentation only. Keep every rule below the phone breakpoint. */
+@media (min-width: 761px) {
+  .app-shell,
+  .account-login-page,
+  .account-management {
+    --beauty-nav: #0c1c3a;
+    --beauty-nav2: #13294f;
+    --beauty-blue: #1f5eff;
+    --beauty-blue-soft: #e9f0ff;
+    --beauty-green: #13915c;
+    --beauty-amber: #c26a06;
+    --beauty-red: #d33b3b;
+    --beauty-ink: #14213d;
+    --beauty-muted: #4f5b72;
+    --beauty-line: #e4e9f1;
+    --beauty-bg: #f2f5fa;
+  }
+
+  .app-shell {
+    grid-template-columns: 224px minmax(0, 1fr) !important;
+    background: var(--beauty-bg) !important;
+    background-image: none !important;
+    color: var(--beauty-ink) !important;
+  }
+  .side-nav {
+    border-right: 0 !important;
+    background: linear-gradient(155deg, var(--beauty-nav), var(--beauty-nav2)) !important;
+    box-shadow: none !important;
+  }
+  .side-nav::before,
+  .side-nav::after,
+  .sidebar-illustration,
+  .side-note::before,
+  .side-note::after { display: none !important; }
+  .side-brand {
+    height: auto !important;
+    min-height: 96px;
+    padding: 23px 16px 19px !important;
+    align-items: center !important;
+  }
+  .side-brand .sidebar-logo-wrap {
+    display: grid !important;
+    place-items: center;
+    flex: 0 0 36px !important;
+    width: 36px !important;
+    height: 36px !important;
+    border-radius: 10px;
+    background: linear-gradient(140deg, #3474ff, #43c8ff);
+    box-shadow: none !important;
+  }
+  .side-brand .sidebar-logo-glow,
+  .side-brand .sidebar-logo { display: none !important; }
+  .side-brand .sidebar-logo-wrap::after {
+    content: "AR";
+    color: #fff;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: -.04em;
+  }
+  .side-brand strong {
+    color: #fff !important;
+    font-size: 13px !important;
+    text-shadow: none !important;
+  }
+  .side-brand span {
+    color: #a7bad6 !important;
+    font-size: 9px !important;
+  }
+  .side-nav nav {
+    gap: 3px !important;
+    margin: 0 11px !important;
+  }
+  .side-nav nav::before {
+    content: "对账业务";
+    display: block;
+    padding: 8px 12px 5px;
+    color: #91a9ca;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .12em;
+  }
+  .side-nav nav button {
+    min-width: 0;
+    height: 39px !important;
+    padding: 0 11px !important;
+    gap: 9px !important;
+    border: 0 !important;
+    border-radius: 8px !important;
+    background: transparent !important;
+    color: #c8d4e8 !important;
+    font-size: 12px !important;
+    font-weight: 550 !important;
+    box-shadow: none !important;
+  }
+  .side-nav nav button:nth-child(4),
+  .side-nav nav button:nth-child(6) { margin-top: 25px; }
+  .side-nav nav button:nth-child(4)::before,
+  .side-nav nav button:nth-child(6)::before {
+    position: absolute;
+    top: -20px;
+    left: 11px;
+    color: #91a9ca;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .12em;
+  }
+  .side-nav nav button:nth-child(4)::before { content: "分析与管理"; }
+  .side-nav nav button:nth-child(6)::before { content: "系统"; }
+  .side-nav nav button::after { display: none !important; }
+  .side-nav nav button i {
+    flex: 0 0 22px !important;
+    width: 22px !important;
+    height: 22px !important;
+    border-radius: 5px !important;
+    background: transparent !important;
+    color: inherit !important;
+    filter: none !important;
+  }
+  .side-nav nav button i svg { width: 17px !important; height: 17px !important; }
+  .side-nav nav button:hover { background: #ffffff10 !important; color: #fff !important; }
+  .app-shell .side-nav nav button.selected {
+    background: #ffffff17 !important;
+    color: #fff !important;
+    font-weight: 700 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    filter: none !important;
+  }
+  .app-shell .side-nav nav button.selected i,
+  .app-shell .side-nav nav button.selected i svg { filter: none !important; }
+  .side-nav nav button.selected::after {
+    display: block !important;
+    position: absolute;
+    inset: 7px auto 7px 0;
+    width: 3px;
+    height: auto;
+    border: 0;
+    border-radius: 4px;
+    background: #38bdf8;
+    transform: none;
+    content: "";
+    filter: none;
+  }
+  .side-nav .sidebar-long-label { font-size: 12px !important; letter-spacing: normal !important; }
+  .side-note {
+    margin: auto 12px 14px !important;
+    padding: 12px !important;
+    border: 1px solid #ffffff22 !important;
+    border-radius: 10px !important;
+    background: #ffffff0c !important;
+    color: #b4c6df !important;
+    font-size: 11px !important;
+    text-align: left !important;
+  }
+  .side-note b {
+    color: #fff !important;
+    font-size: 13px !important;
+    line-height: 1.4 !important;
+    text-shadow: none !important;
+  }
+
+  .work-area,
+  body:has(.data-import-tool) .work-area,
+  body:has(.data-import-tool) .app-shell {
+    background: var(--beauty-bg) !important;
+    background-image: none !important;
+    color: var(--beauty-ink) !important;
+  }
+  .work-header {
+    min-height: 64px !important;
+    height: 64px !important;
+    padding: 0 24px !important;
+    border-bottom: 1px solid var(--beauty-line) !important;
+    background: #fff !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+  .work-header::before,
+  .work-header::after { display: none !important; }
+  .work-header h1 {
+    margin: 0 0 2px !important;
+    color: var(--beauty-ink) !important;
+    font-size: 19px !important;
+    font-weight: 600 !important;
+    text-shadow: none !important;
+  }
+  .work-header p { color: #8a94a8 !important; font-size: 11px !important; }
+  .work-header .header-status { gap: 9px !important; }
+  .work-header .header-status .header-user {
+    padding: 6px 10px !important;
+    border: 1px solid var(--beauty-line) !important;
+    border-radius: 8px !important;
+    background: #f6f8fc !important;
+    color: var(--beauty-ink) !important;
+  }
+  .work-header .header-status small { color: #8a94a8 !important; font-size: 11px !important; }
+  .work-header button:not(.primary) {
+    border: 1px solid var(--beauty-line) !important;
+    border-radius: 8px !important;
+    background: #fff !important;
+    color: var(--beauty-muted) !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+  .work-header .problem-header-actions .primary {
+    border: 1px solid var(--beauty-blue) !important;
+    border-radius: 8px !important;
+    background: var(--beauty-blue) !important;
+    box-shadow: none !important;
+  }
+  .work-content,
+  body:has(.data-import-tool) .work-content {
+    padding: 20px 24px 28px !important;
+    background: var(--beauty-bg) !important;
+    background-image: none !important;
+  }
+  .work-content::before,
+  body:has(.data-import-tool) .work-content::before { display: none !important; }
+  .global-quarter-filter {
+    position: relative !important;
+    top: auto !important;
+    right: auto !important;
+    z-index: auto !important;
+    justify-content: flex-end;
+    margin: 0 0 12px !important;
+    padding: 0 !important;
+    color: var(--beauty-muted) !important;
+  }
+  .global-quarter-filter label { color: var(--beauty-muted) !important; }
+  .global-quarter-filter select {
+    border: 1px solid var(--beauty-line) !important;
+    border-radius: 9px !important;
+    background: #fff !important;
+    color: var(--beauty-ink) !important;
+  }
+
+  .work-content :is(.dashboard-overview, .q1-actions, .q1-special, .collection-card,
+    .special-legacy-panel, .history-dashboard, .history-trend-card,
+    .history-region-card, .reconciliation-toolbar, .local-toolbar,
+    .quarter-archive-control, .quarter-archive-download, .import-status,
+    .import-kpi-card, .import-history-card, .panel, .metric-card,
+    .cockpit-filter, .pd-card, .pd-kpi, .pd-filter, .pd-alert) {
+    border: 1px solid var(--beauty-line) !important;
+    border-radius: 14px !important;
+    background: #fff !important;
+    background-image: none !important;
+    color: var(--beauty-ink) !important;
+    box-shadow: 0 1px 2px #14213d08 !important;
+    text-shadow: none !important;
+  }
+  .work-content :is(.dashboard-overview, .q1-actions, .q1-special, .history-dashboard,
+    .reconciliation-toolbar, .cockpit-filter, .pd-filter, .pd-card, .panel) h2,
+  .work-content :is(.dashboard-overview, .q1-actions, .q1-special, .history-dashboard,
+    .reconciliation-toolbar, .cockpit-filter, .pd-filter, .pd-card, .panel) h3 {
+    color: var(--beauty-ink) !important;
+    text-shadow: none !important;
+  }
+  .work-content :is(.dashboard-overview, .q1-actions, .q1-special, .history-dashboard,
+    .local-tool, .cockpit, .pd-page, .data-import-tool) :is(th) {
+    border-color: #eef1f6 !important;
+    background: #f6f8fc !important;
+    color: var(--beauty-muted) !important;
+    text-shadow: none !important;
+  }
+  .work-content :is(.dashboard-overview, .q1-actions, .q1-special, .history-dashboard,
+    .local-tool, .cockpit, .pd-page, .data-import-tool) :is(td) {
+    border-color: #eef1f6 !important;
+    background: #fff !important;
+    color: var(--beauty-ink) !important;
+    text-shadow: none !important;
+  }
+  .work-content :is(.q1-actions, .q1-special, .history-dashboard, .local-tool, .cockpit,
+    .pd-page, .data-import-tool) tbody tr:hover td {
+    background: #f8faff !important;
+  }
+  .work-content :is(table, .metric-grid, .pd-kpis, .import-kpi-grid) {
+    font-variant-numeric: tabular-nums;
+  }
+  .work-content :is(input, select, button) { border-radius: 9px; }
+  .work-content :is(.export-button, .fill-button, .filter-actions .primary,
+    .drawer-primary) {
+    border-color: var(--beauty-blue) !important;
+    background: var(--beauty-blue) !important;
+    color: #fff !important;
+    box-shadow: none !important;
+  }
+
+  /* Dashboard: retain the current KPI data, charts, rows and click targets. */
+  .dashboard-overview-single {
+    border-radius: 14px !important;
+    background: #fff !important;
+  }
+  .dashboard-overview-single .overview-metric {
+    padding: 20px !important;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #1f5eff, #4c91ff) !important;
+    color: #fff !important;
+  }
+  .dashboard-overview-single .overview-metric :is(p, h2, strong) { color: #fff !important; }
+  .dashboard-overview-single .overview-metric::after,
+  .dashboard-overview-single .mini-chart { display: none !important; }
+  .app-shell .work-content .current-year-linked-summary {
+    border: 1px solid var(--beauty-line) !important;
+    border-radius: 14px !important;
+    background: #fff !important;
+    box-shadow: 0 1px 2px #14213d08 !important;
+  }
+  .app-shell .work-content .current-year-linked-summary .summary-intro {
+    border: 0 !important;
+    border-radius: 12px !important;
+    background: linear-gradient(135deg, #1f5eff, #4c91ff) !important;
+    color: #fff !important;
+    box-shadow: none !important;
+  }
+  .app-shell .work-content .current-year-linked-summary .summary-intro :is(p, h2, span) {
+    color: #fff !important;
+    text-shadow: none !important;
+  }
+  .app-shell .work-content .current-year-linked-summary .summary-metric {
+    border: 1px solid var(--beauty-line) !important;
+    border-radius: 12px !important;
+    background: #fff !important;
+    box-shadow: 0 1px 2px #14213d08 !important;
+  }
+  .app-shell .work-content .current-year-linked-summary :is(.mini-bars, .mini-line) {
+    display: none !important;
+  }
+  .dashboard-management-layer { gap: 16px !important; }
+  .dashboard-management-layer > :is(.q1-actions, .q1-special) { border-radius: 14px !important; }
+  .dashboard-management-layer .collection-card,
+  .dashboard-management-layer .special-legacy-panel {
+    border: 1px solid var(--beauty-line) !important;
+    border-radius: 12px !important;
+    background: #fff !important;
+  }
+  .dashboard-management-layer .collection-overview-table :is(td, th),
+  .dashboard-management-layer .special-scroll-list :is(td, th) {
+    color: var(--beauty-ink) !important;
+    border-color: #eef1f6 !important;
+  }
+  .dashboard-management-layer .collection-overview-table th,
+  .dashboard-management-layer .special-scroll-list th {
+    background: #f6f8fc !important;
+  }
+
+  /* Current-quarter detail, including the existing invoice recognition flow. */
+  .reconciliation-page .reconciliation-toolbar {
+    gap: 14px !important;
+    padding: 16px 18px !important;
+  }
+  .reconciliation-page .reconciliation-toolbar .file-icon {
+    border-radius: 10px !important;
+    background: var(--beauty-blue-soft) !important;
+    color: var(--beauty-blue) !important;
+  }
+  .reconciliation-page .local-table {
+    border: 1px solid var(--beauty-line) !important;
+    border-radius: 12px !important;
+  }
+  .reconciliation-page .local-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #f6f8fc !important;
+  }
+  .reconciliation-page :is(.table-controls, .column-filter, .multi-column-filter) {
+    border-color: var(--beauty-line) !important;
+    background: #fff !important;
+  }
+  .reconciliation-page .hidden-columns button {
+    border-color: #cbdcff !important;
+    background: var(--beauty-blue-soft) !important;
+    color: var(--beauty-blue) !important;
+  }
+  .modal-backdrop:has(.sales-modal) { background: #0c1c3a80 !important; }
+  .sales-modal {
+    border-radius: 16px 0 0 16px !important;
+    background: #fff !important;
+    box-shadow: -12px 0 30px #14213d24 !important;
+  }
+  .sales-modal :is(.detail-box, .difference-summary-row, .amount-bar, .invoice-entry) {
+    border-color: var(--beauty-line) !important;
+    border-radius: 10px !important;
+    background: #fff !important;
+    box-shadow: none !important;
+  }
+  .sales-modal .sales-modal-sticky {
+    border-color: var(--beauty-line) !important;
+    background: #fff !important;
+    box-shadow: 0 2px 8px #14213d0d !important;
+  }
+
+  /* Follow-up, cockpit and problem dashboard: restyle existing controls. */
+  .uf-page :is(.uf-kpi, .uf-card, .uf-filter-panel, .uf-table-card),
+  .cockpit :is(.metric-card, .panel),
+  .pd-page :is(.pd-kpi, .pd-card) {
+    border: 1px solid var(--beauty-line) !important;
+    border-radius: 14px !important;
+    background: #fff !important;
+    background-image: none !important;
+    box-shadow: 0 1px 2px #14213d08 !important;
+    color: var(--beauty-ink) !important;
+    text-shadow: none !important;
+  }
+  .cockpit .metric-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 16px !important; }
+  .cockpit .metric-card b,
+  .pd-page .pd-kpi b { color: var(--beauty-ink) !important; font-variant-numeric: tabular-nums; }
+  .cockpit .cockpit-conclusion {
+    border: 1px solid #cadcff !important;
+    border-radius: 10px !important;
+    background: #e9f0ff !important;
+    color: var(--beauty-ink) !important;
+  }
+  .pd-page .pd-alert { background: #fff3e0 !important; color: var(--beauty-amber) !important; }
+
+  /* Import: discard neon surfaces but keep every upload and archive action. */
+  .data-import-tool,
+  .data-import-tool .local-tool-body,
+  .data-import-tool .import-dashboard { background: transparent !important; color: var(--beauty-ink) !important; }
+  .data-import-tool .local-toolbar {
+    border: 1px solid #d4e2ff !important;
+    background: linear-gradient(125deg, #e9f0ff, #fff) !important;
+    color: var(--beauty-ink) !important;
+  }
+  .data-import-tool .local-toolbar::before,
+  .data-import-tool .local-toolbar::after,
+  .data-import-tool .import-kpi-card::after { display: none !important; }
+  .data-import-tool .local-toolbar :is(h2, p, .eyebrow),
+  .data-import-tool .import-dashboard :is(h3, small, span),
+  .data-import-tool .import-kpi-card :is(strong, small, span),
+  .data-import-tool .quarter-archive-download :is(h3, span),
+  .data-import-tool .import-status :is(strong, span) {
+    color: var(--beauty-ink) !important;
+    text-shadow: none !important;
+  }
+  .data-import-tool .import-history-head,
+  .data-import-tool .import-history-table,
+  .data-import-tool .import-history-table tbody tr td {
+    border-color: var(--beauty-line) !important;
+    background: #fff !important;
+    color: var(--beauty-ink) !important;
+  }
+  .data-import-tool .import-history-table th {
+    background: #f6f8fc !important;
+    color: var(--beauty-muted) !important;
+  }
+  body:has(.data-import-tool) .app-shell:has(.data-import-tool) .work-area,
+  body:has(.data-import-tool) .app-shell:has(.data-import-tool) .work-content {
+    background: var(--beauty-bg) !important;
+  }
+
+  /* Existing separate account page: keep its controls and API flow intact. */
+  .account-login-page {
+    background: radial-gradient(circle at 15% 15%, #dceaff, transparent 42%), #f2f5fa !important;
+  }
+  .account-login-card {
+    width: min(960px, 100%) !important;
+    border: 1px solid var(--beauty-line);
+    border-radius: 22px !important;
+    box-shadow: 0 20px 55px #14213d18 !important;
+  }
+  .account-login-copy {
+    background: linear-gradient(145deg, var(--beauty-nav), var(--beauty-nav2)) !important;
+  }
+  .account-login-form input {
+    border-color: var(--beauty-line) !important;
+    border-radius: 9px !important;
+  }
+  .account-login-form button {
+    min-height: 46px;
+    background: var(--beauty-blue) !important;
+  }
+  .account-management {
+    max-width: none !important;
+    min-height: 100dvh;
+    background: var(--beauty-bg);
+    color: var(--beauty-ink);
+  }
+  .account-management article,
+  .session-drawer,
+  .account-password-dialog {
+    border: 1px solid var(--beauty-line) !important;
+    border-radius: 14px !important;
+    background: #fff !important;
+    box-shadow: 0 1px 2px #14213d08 !important;
+  }
+  .account-management .account-actions button {
+    border: 1px solid #cbdcff !important;
+    border-radius: 9px !important;
+    background: #fff !important;
+    color: var(--beauty-blue) !important;
+  }
+  .account-management .account-actions button:first-of-type {
+    border-color: #f3cece !important;
+    color: var(--beauty-red) !important;
+  }
+}
