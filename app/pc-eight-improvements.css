@@ -20,17 +20,22 @@
   .app-shell .global-quarter-filter > span,
   .app-shell .collection-card-head .collection-info { display: none !important; }
 
-  /* Table cells, including sticky cells, share opaque column surfaces. */
-  body .app-shell .work-area .work-content table > tbody > tr > :is(td, th):nth-child(odd),
-  body :is(.modal-backdrop, .collection-drill-mask, .uf-modal-mask, .pd-drawer-mask) table > tbody > tr > :is(td, th):nth-child(odd) { background: #fff !important; }
-  body .app-shell .work-area .work-content table > tbody > tr > :is(td, th):nth-child(even),
-  body :is(.modal-backdrop, .collection-drill-mask, .uf-modal-mask, .pd-drawer-mask) table > tbody > tr > :is(td, th):nth-child(even) { background: #e1edf9 !important; }
+  /* Opaque row surfaces also cover sticky cells. */
+  body .app-shell .work-area .work-content table > tbody > tr:nth-child(odd) > :is(td, th),
+  body :is(.modal-backdrop, .collection-drill-mask, .uf-modal-mask, .pd-drawer-mask) table > tbody > tr:nth-child(odd) > :is(td, th) { background: #fff !important; }
+  body .app-shell .work-area .work-content table > tbody > tr:nth-child(even) > :is(td, th),
+  body :is(.modal-backdrop, .collection-drill-mask, .uf-modal-mask, .pd-drawer-mask) table > tbody > tr:nth-child(even) > :is(td, th) { background: #e1edf9 !important; }
+  body .app-shell .work-area .work-content .data-import-tool .import-history-table tbody > tr:nth-child(odd) > td { background: #fff !important; }
+  body .app-shell .work-area .work-content .data-import-tool .import-history-table tbody > tr:nth-child(even) > td { background: #e1edf9 !important; }
   body .app-shell .work-area .work-content table > thead > tr > th,
   body :is(.modal-backdrop, .collection-drill-mask, .uf-modal-mask, .pd-drawer-mask) table > thead > tr > th { background: #dceaf7 !important; color: #173b60 !important; font-weight: 700; height: 48px; border-color: #cbdcf0 !important; }
-  body .app-shell .work-area .work-content table > tbody > tr:hover > :is(td, th) { background: #cfe2f7 !important; }
+  body .app-shell .work-area .work-content table > tbody > tr:hover > :is(td, th),
+  body :is(.modal-backdrop, .collection-drill-mask, .uf-modal-mask, .pd-drawer-mask) table > tbody > tr:hover > :is(td, th) { background: #cfe2f7 !important; }
+  body .app-shell.reconciliation-page .work-content .local-table tbody tr:hover > :is(.sticky-index,.sticky-account,.sticky-customer,.sticky-action) { background: #cfe2f7 !important; }
+  body .app-shell .work-area .work-content .data-import-tool .import-history-table tbody > tr:hover > td { background: #cfe2f7 !important; }
   body .app-shell .work-area .work-content table > tbody > tr:is(.selected, .is-selected, [aria-selected="true"]) > :is(td, th) { background: #bdd8f5 !important; }
-  .reply-rate-row > :nth-child(odd):not(.reply-rank) { background: #fff; }
-  .reply-rate-row > :nth-child(even) { background: #e1edf9; }
+  .reply-rate-row:nth-child(odd) { background: #fff; }
+  .reply-rate-row:nth-child(even) { background: #e1edf9; }
   .reply-rate-row:hover { outline: 1px solid #94bce4; }
 
   /* A single scrollport owns both axes; headers remain in this scrollport. */
