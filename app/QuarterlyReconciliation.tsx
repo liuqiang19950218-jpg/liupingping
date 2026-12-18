@@ -17,6 +17,7 @@ import { QuarterArchiveDownload } from "./QuarterArchiveDownload";
 import { PreviousQuarterDifferenceTransferDrawer } from "./PreviousQuarterDifferenceTransferDrawer";
 import { BatchInvoiceScreenshotDrawer } from "./BatchInvoiceScreenshotDrawer";
 import { VoiceInputButton } from "./VoiceInputButton";
+import { useDesktopStickyTable } from "./use-desktop-sticky-table";
 import { preserveImportedOrder } from "../lib/reconciliation-import-order.mjs";
 import { recordImport } from "./import-history";
 import {
@@ -637,6 +638,7 @@ export function QuarterlyReconciliation({
 }: {
   mode?: "table" | "import";
 }) {
+  const desktopTableRef = useDesktopStickyTable();
   const [sheet, setSheet] = useState<LocalSheet | null>(null);
   const [region, setRegion] = useState(T.all);
   const [message, setMessage] = useState("");
@@ -1628,7 +1630,7 @@ export function QuarterlyReconciliation({
         <div className="local-toolbar">
           <div>
             <p className="eyebrow">
-              {mode === "import" ? "数据导入" : `${activeQuarter || "当前季度"} PostgreSQL`}
+              {mode === "import" ? "数据导入" : <>{activeQuarter || "当前季度"}<span className="pc-hidden-source-word"> PostgreSQL</span></>}
             </p>
             <h2>{mode === "import" ? "数据导入" : "本季度对账详细情况"}</h2>
             <p>
@@ -1715,7 +1717,7 @@ export function QuarterlyReconciliation({
                 ))}
               </select>
             </label>
-            <span>季度数据来自 PostgreSQL；导入新季度不会覆盖已有明细。</span>
+            <span>季度数据来自<span className="pc-hidden-source-word"> PostgreSQL</span><span className="pc-source-word">数据库</span>；导入新季度不会覆盖已有明细。</span>
           </div>
         )}
         {currentLedgerInfo && (
@@ -1781,10 +1783,11 @@ export function QuarterlyReconciliation({
           <>
             <div className="reconciliation-toolbar">
               <div className="file-summary">
+                <strong className="pc-quarter-only">{activeQuarter || "当前季度"}</strong>
                 <span className="file-icon" aria-hidden="true">
                   XLS
                 </span>
-                <div>
+                <div className="mobile-file-summary">
                   <strong title={sheet.fileName}>{sheet.fileName}</strong>
                   <span>
                     {"共 " +
@@ -1928,7 +1931,7 @@ export function QuarterlyReconciliation({
                 <button onClick={() => setFilterColumn(null)}>关闭</button>
               </div>
             )}
-            <div className="table-scroll local-table" aria-busy={!sheet}>
+            <div className="table-scroll local-table" aria-busy={!sheet} ref={desktopTableRef}>
               <table>
                 <thead>
                   <tr>

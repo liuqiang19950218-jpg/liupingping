@@ -19,6 +19,7 @@ import "./problem-dashboard-header.css";
 import "./dashboard-cockpit.css";
 import "./dashboard-management-layout.css";
 import "./desktop-beautify.css";
+import "./pc-eight-improvements.css";
 
 const T = { brand:"应收对账管理系统", sub:"AR RECONCILIATION MANAGEMENT", history:"对账看板", current:"本季度对账详细情况", import:"数据导入", tracker:"未解决客户跟进", cockpit:"管理层驾驶舱", issue:"问题解决看板", local:"自动保存：已保存" };
 type View = "history" | "current" | "import" | "tracker" | "cockpit" | "problem" | "settings";
@@ -108,7 +109,7 @@ export default function Home() {
     <section className="work-area">
       <header className="work-header"><div><span className="mobile-work-brand" aria-hidden="true">☰ {T.brand}</span><h1>{title}</h1><p>{hint}</p></div>{view === "problem" ? <div className="problem-header-actions"><small>{`◷ 数据更新时间：${updatedAt}`}</small><button onClick={() => window.dispatchEvent(new Event("problem-dashboard-refresh"))}>↻ 刷新数据</button><button className="primary" onClick={() => openTracker()}>进入未解决客户跟进 ›</button></div> : <div className="header-status"><span className="header-user">◉ {user.name}</span><small>{`数据更新时间：${updatedAt}`}</small><button onClick={() => setPasswordOpen(true)}>修改密码</button><button onClick={() => void logout()}>退出</button></div>}</header>
       <div className="work-content">
-        {view !== "current" && view !== "import" && view !== "problem" && <GlobalQuarterFilter />}
+        {view !== "current" && view !== "import" && (view === "problem" ? <div className="pc-problem-quarter"><GlobalQuarterFilter /></div> : <GlobalQuarterFilter />)}
         {view === "history" ? <><CurrentYearLinkedSummary/><section className="dashboard-management-layer"><Q1ActionPanel isAdmin={user.accountType === "ADMIN_ACCOUNT"} ownRegions={user.regionScope.kind === "SELECTED" ? user.regionScope.regions : []}/><Q1SpecialPanels isAdmin={user.accountType === "ADMIN_ACCOUNT"} ownRegions={user.regionScope.kind === "SELECTED" ? user.regionScope.regions : []}/></section><ReconciliationHistoryDashboard/></> : view === "current" ? <QuarterlyReconciliation/> : view === "import" ? <QuarterlyReconciliation mode="import"/> : view === "tracker" ? <UnresolvedFollowupDashboard isAdmin={user.accountType === "ADMIN_ACCOUNT"}/> : view === "problem" ? <ProblemDashboard onOpenFollowup={openTracker}/> : <ManagementCockpit activeTab={tab} onTabChange={setTab} isAdmin={user.accountType === "ADMIN_ACCOUNT"} ownRegions={user.regionScope.kind === "SELECTED" ? user.regionScope.regions : []}/>}
       </div>
     </section>

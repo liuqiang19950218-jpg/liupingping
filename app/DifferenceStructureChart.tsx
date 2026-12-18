@@ -26,6 +26,11 @@ export function DifferenceStructureChart({ data, total, onClick }: Props) {
     chart.setOption({
       tooltip: {
         trigger: "item",
+        ...(window.matchMedia("(min-width: 761px)").matches ? {
+          appendToBody: true,
+          confine: true,
+          extraCssText: "z-index:10000;max-width:calc(100vw - 24px);white-space:normal;overflow-wrap:anywhere;",
+        } : {}),
         formatter: (raw: unknown) => {
           const params = raw as { name?: string; value?: unknown; percent?: number };
           const value = Number(params.value ?? 0);

@@ -1,0 +1,53 @@
+/* Keep the existing desktop breakpoint; every visual override is PC-only. */
+.pc-problem-quarter, .pc-source-word, .pc-quarter-only { display: none; }
+@media (min-width: 761px) {
+  .pc-problem-quarter { display: block; }
+  .pc-source-word { display: inline; }
+  .pc-hidden-source-word { display: none; }
+  .reconciliation-page .file-summary .pc-quarter-only { display: block; font-size: 16px; font-weight: 600; color: #173452; }
+  .reconciliation-page .file-summary :is(.file-icon, .mobile-file-summary) { display: none !important; }
+  .app-shell .work-content .global-quarter-filter {
+    position: static !important;
+    display: flex !important;
+    justify-content: flex-start !important;
+    width: 100% !important;
+    padding: 12px 16px !important;
+    margin: 0 0 16px !important;
+    gap: 12px !important;
+  }
+  .app-shell .global-quarter-filter label { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+  .app-shell .global-quarter-filter select { width: 140px !important; height: 36px !important; margin: 0 !important; font-size: 13px !important; border: 1px solid #cbdcf0 !important; border-radius: 8px !important; background: #fff !important; color: #173452 !important; }
+  .app-shell .global-quarter-filter > span,
+  .app-shell .collection-card-head .collection-info { display: none !important; }
+
+  /* Table cells, including sticky cells, share opaque column surfaces. */
+  body .app-shell .work-area .work-content table > tbody > tr > :is(td, th):nth-child(odd),
+  body :is(.modal-backdrop, .collection-drill-mask, .uf-modal-mask, .pd-drawer-mask) table > tbody > tr > :is(td, th):nth-child(odd) { background: #fff !important; }
+  body .app-shell .work-area .work-content table > tbody > tr > :is(td, th):nth-child(even),
+  body :is(.modal-backdrop, .collection-drill-mask, .uf-modal-mask, .pd-drawer-mask) table > tbody > tr > :is(td, th):nth-child(even) { background: #e1edf9 !important; }
+  body .app-shell .work-area .work-content table > thead > tr > th,
+  body :is(.modal-backdrop, .collection-drill-mask, .uf-modal-mask, .pd-drawer-mask) table > thead > tr > th { background: #dceaf7 !important; color: #173b60 !important; font-weight: 700; height: 48px; border-color: #cbdcf0 !important; }
+  body .app-shell .work-area .work-content table > tbody > tr:hover > :is(td, th) { background: #cfe2f7 !important; }
+  body .app-shell .work-area .work-content table > tbody > tr:is(.selected, .is-selected, [aria-selected="true"]) > :is(td, th) { background: #bdd8f5 !important; }
+  .reply-rate-row > :nth-child(odd):not(.reply-rank) { background: #fff; }
+  .reply-rate-row > :nth-child(even) { background: #e1edf9; }
+  .reply-rate-row:hover { outline: 1px solid #94bce4; }
+
+  /* A single scrollport owns both axes; headers remain in this scrollport. */
+  body .app-shell.reconciliation-page .work-content .detail-table-tool .local-table {
+    display: block !important; flex: 1 1 auto !important;
+    height: auto !important; min-height: 0 !important;
+    max-height: none !important; overflow: auto !important;
+    position: relative; isolation: isolate;
+  }
+  body .app-shell.reconciliation-page .local-table > table { overflow: visible !important; border-collapse: separate !important; border-spacing: 0 !important; }
+  body .app-shell.reconciliation-page .local-table > table > thead { position: static !important; }
+  body .app-shell.reconciliation-page .local-table > table > thead > tr > th { position: sticky !important; top: 0 !important; z-index: 5 !important; }
+  body .app-shell.reconciliation-page .local-table :is(.sticky-index,.sticky-account,.sticky-customer) { position: sticky !important; z-index: 4 !important; }
+  body .app-shell.reconciliation-page .local-table .sticky-index { left: var(--pc-index-left, 0px) !important; }
+  body .app-shell.reconciliation-page .local-table .sticky-account { left: var(--pc-account-left, 64px) !important; }
+  body .app-shell.reconciliation-page .local-table .sticky-customer { left: var(--pc-customer-left, 174px) !important; }
+  body .app-shell.reconciliation-page .local-table > table > thead > tr > :is(.sticky-index,.sticky-account,.sticky-customer,.sticky-action) { z-index: 8 !important; }
+  body .app-shell.reconciliation-page .table-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px !important; }
+  body .app-shell.reconciliation-page .table-controls :is(input,select,button) { height: 36px !important; border: 1px solid #cbdcf0 !important; border-radius: 8px !important; background: #fff !important; color: #173452 !important; font-size: 13px !important; padding: 0 10px !important; }
+}
