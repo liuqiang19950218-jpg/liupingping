@@ -24,9 +24,9 @@
   body .app-shell .work-area .work-content table > tbody > tr:nth-child(odd) > :is(td, th),
   body :is(.modal-backdrop, .collection-drill-mask, .uf-modal-mask, .pd-drawer-mask) table > tbody > tr:nth-child(odd) > :is(td, th) { background: #fff !important; }
   body .app-shell .work-area .work-content table > tbody > tr:nth-child(even) > :is(td, th),
-  body :is(.modal-backdrop, .collection-drill-mask, .uf-modal-mask, .pd-drawer-mask) table > tbody > tr:nth-child(even) > :is(td, th) { background: #e1edf9 !important; }
+  body :is(.modal-backdrop, .collection-drill-mask, .uf-modal-mask, .pd-drawer-mask) table > tbody > tr:nth-child(even) > :is(td, th) { background: #f3f7fc !important; }
   body .app-shell .work-area .work-content .data-import-tool .import-history-table tbody > tr:nth-child(odd) > td { background: #fff !important; }
-  body .app-shell .work-area .work-content .data-import-tool .import-history-table tbody > tr:nth-child(even) > td { background: #e1edf9 !important; }
+  body .app-shell .work-area .work-content .data-import-tool .import-history-table tbody > tr:nth-child(even) > td { background: #f3f7fc !important; }
   body .app-shell .work-area .work-content table > thead > tr > th,
   body :is(.modal-backdrop, .collection-drill-mask, .uf-modal-mask, .pd-drawer-mask) table > thead > tr > th { background: #dceaf7 !important; color: #173b60 !important; font-weight: 700; height: 48px; border-color: #cbdcf0 !important; }
   body .app-shell .work-area .work-content table > tbody > tr:hover > :is(td, th),
@@ -35,7 +35,7 @@
   body .app-shell .work-area .work-content .data-import-tool .import-history-table tbody > tr:hover > td { background: #cfe2f7 !important; }
   body .app-shell .work-area .work-content table > tbody > tr:is(.selected, .is-selected, [aria-selected="true"]) > :is(td, th) { background: #bdd8f5 !important; }
   .reply-rate-row:nth-child(odd) { background: #fff; }
-  .reply-rate-row:nth-child(even) { background: #e1edf9; }
+  .reply-rate-row:nth-child(even) { background: #f3f7fc; }
   .reply-rate-row:hover { outline: 1px solid #94bce4; }
 
   /* A single scrollport owns both axes; headers remain in this scrollport. */
@@ -55,4 +55,21 @@
   body .app-shell.reconciliation-page .local-table > table > thead > tr > :is(.sticky-index,.sticky-account,.sticky-customer,.sticky-action) { z-index: 8 !important; }
   body .app-shell.reconciliation-page .table-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px !important; }
   body .app-shell.reconciliation-page .table-controls :is(input,select,button) { height: 36px !important; border: 1px solid #cbdcf0 !important; border-radius: 8px !important; background: #fff !important; color: #173452 !important; font-size: 13px !important; padding: 0 10px !important; }
+  /* Five-item desktop refinement; keep phone rules and business handlers intact. */
+  body .app-shell { grid-template-columns: 248px minmax(0, 1fr) !important; }
+  body .app-shell .side-brand { gap: 10px !important; min-height: 86px; }
+  body .app-shell .side-brand > div > span { display: none !important; }
+  body .app-shell .side-brand strong { font-size: 16px !important; line-height: 1.4; }
+  body .app-shell .side-brand .sidebar-logo-wrap { width: 40px !important; height: 40px !important; flex-basis: 40px !important; }
+  body .app-shell .side-nav nav button { font-size: 14px !important; min-height: 42px; gap: 12px !important; }
+  body .app-shell .side-nav nav button i svg { width: 19px !important; height: 19px !important; }
+  body .app-shell .work-area { min-width: 0; }
+  body .app-shell .work-content { min-width: 0; }
+  body .app-shell .work-content .detail-table-tool .local-table thead th { height: 48px !important; padding: 10px 30px 10px 12px !important; background: #eaf2f9 !important; color: #173b5c !important; border-left: 0 !important; border-right: 1px solid #d6e4f1 !important; border-radius: 0 !important; box-shadow: none !important; font-size: 12px !important; font-weight: 700 !important; }
+  body .app-shell .work-content .detail-table-tool .local-table th .column-filter-icon { position: absolute !important; top: 50% !important; right: 8px !important; width: 18px !important; min-width: 18px !important; height: 18px !important; padding: 0 !important; margin: 0 !important; border-radius: 4px !important; line-height: 16px !important; font-size: 12px !important; box-shadow: none !important; }
+  body .app-shell .work-content .detail-table-tool .local-table th .column-resize-handle { width: 7px !important; min-width: 0 !important; height: 100% !important; padding: 0 !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+  body .app-shell .work-content .detail-table-tool .local-table th .column-resize-handle:hover { background: #a9c9e2 !important; }
+  body .app-shell .work-content .uf-table-wrap :is(th:last-child, .uf-actions) { width: 250px !important; min-width: 250px !important; max-width: 250px !important; box-sizing: border-box; }
+  body .app-shell .work-content .uf-table-wrap .uf-actions { white-space: nowrap !important; padding: 8px !important; }
+  body .app-shell .work-content .uf-table-wrap .uf-actions button { display: inline-flex !important; align-items: center; justify-content: center; box-sizing: border-box; width: auto !important; min-width: 66px !important; height: 32px !important; padding: 0 8px !important; margin: 0 3px 0 0 !important; font-size: 12px !important; line-height: 18px !important; white-space: nowrap !important; flex-shrink: 0; }
 }
