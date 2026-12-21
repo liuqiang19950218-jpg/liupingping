@@ -191,3 +191,66 @@ test("mobile filters are interactive while desktop shows seven and phones show s
     await rm(workerState, { recursive: true, force: true, maxRetries: 2, retryDelay: 100 });
   }
 });
+
+test("mobile account area logs out and revisits require login; PC retains its exit button", { timeout: 120_000 }, async () => {
+  const port = await freePort();
+  const state = await mkdtemp(path.join(os.tmpdir(), "recon-mobile-logout-"));
+  let server, browser;
+  try {
+    server = await startTestServer(port, state);
+    browser = await startBrowser();
+    for (const width of [1440, 390, 375, 320]) {
+      for (const admin of [true, false]) {
+        const context = await browser.newContext({ viewport: { width, height: 900 }, isMobile: width <= 760, hasTouch: width <= 760 });
+        let revoked = false, deletes = 0;
+        await context.addCookies([{ name: "recon_session", value: "logout-fixture", url: `http://localhost:${port}`, httpOnly: true, sameSite: "Strict", expires: Math.floor(Date.now()/1000) + 2592000 }]);
+        await context.route("**/api/**", async route => {
+          const request = route.request();
+          if (new URL(request.url()).pathname === "/api/auth/me") {
+            if (request.method() === "DELETE") {
+              revoked = true; deletes++;
+              await route.fulfill({ json: { ok: true }, headers: { "set-cookie": "recon_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0" } });
+            } else {
+              const valid = !revoked && request.headers().cookie?.includes("recon_session=logout-fixture");
+              const user = responseFor(request.url()).user;
+              if (!admin) Object.assign(user, { accountId: "REGION_NANJING", name: "南京", accountType: "REGION_ACCOUNT", regionScope: { kind: "SELECTED", regions: ["南京"] } });
+              await route.fulfill({ json: { user: valid ? user : null } });
+            }
+          } else await route.fulfill({ json: responseFor(request.url()) });
+        });
+        const page = await context.newPage();
+        await page.goto(`http://localhost:${port}`);
+        await page.waitForSelector(".current-year-linked-summary:not([aria-busy])");
+        const mobile = page.locator(".mobile-account-bar");
+        if (width > 760) {
+          assert.equal(await mobile.isVisible(), false);
+          assert.equal(await page.getByRole("button", { name: "退出", exact: true }).isVisible(), true);
+          await page.getByRole("button", { name: "退出", exact: true }).click();
+        } else {
+          assert.equal(await mobile.isVisible(), true);
+          assert.equal(await mobile.locator("span").innerText(), admin ? "合成测试管理员" : "南京");
+          const box = await mobile.getByRole("button", { name: "退出登录", exact: true }).boundingBox();
+          assert.ok(box.x >= 0 && box.x + box.width <= width && box.y < 200);
+          if (process.env.MOBILE_LOGOUT_EVIDENCE_DIR) await page.screenshot({ path: path.join(process.env.MOBILE_LOGOUT_EVIDENCE_DIR, `logout-${width}-${admin ? "admin" : "region"}.png`) });
+          await mobile.getByRole("button", { name: "退出登录", exact: true }).click();
+        }
+        await page.waitForSelector(".account-login-form");
+        assert.equal(deletes, 1);
+        assert.equal((await context.cookies()).some(cookie => cookie.name === "recon_session"), false);
+        await page.reload();
+        await page.waitForSelector(".account-login-form");
+        assert.equal(await page.locator(".app-shell:not(.app-shell-loading)").count(), 0);
+        await context.close();
+      }
+    }
+  } finally {
+    await browser?.close();
+    if (server) {
+      if (process.platform === "win32") {
+        const killer = spawn("taskkill", ["/PID", String(server.pid), "/T", "/F"], { stdio: "ignore" });
+        await once(killer, "exit");
+      } else server.kill();
+    }
+    // Each state directory is isolated under the OS temporary directory.
+  }
+});

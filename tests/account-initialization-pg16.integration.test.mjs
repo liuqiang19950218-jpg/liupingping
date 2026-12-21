@@ -155,7 +155,12 @@ test("isolated PG16 initializes all 15 accounts, preserves mapping and rolls bac
     const fresh = await signIn("REGION_SUZHOU", true);
     assert.notEqual(fresh.user.sessionId, remembered.user.sessionId);
     assert.notEqual(fresh.token, remembered.token);
-    await auth.revokeSession(fresh.cookie, "logout");
+    const sessionRoute = await import("../app/api/auth/me/route.ts");
+    const logoutResponse = await sessionRoute.DELETE(new Request("https://logout-test.example/api/auth/me", {
+      method: "DELETE", headers: { origin: "https://logout-test.example", cookie: fresh.cookie },
+    }));
+    assert.equal(logoutResponse.status, 200);
+    assert.match(logoutResponse.headers.get("set-cookie"), /HttpOnly; SameSite=Strict; Max-Age=0; Secure/);
     assert.equal(await auth.readAuthContext(fresh.cookie), null);
     const terminated = await signIn("REGION_SUZHOU", true);
     await auth.revokeAccountSession(terminated.user.accountId, terminated.user.sessionId, admin.user);
