@@ -4,8 +4,8 @@ import { lockWriteSession, requireAdminContext } from "./write-policy";
 import { withPostgresClient, withPostgresTransaction } from "../../../db/postgres";
 import { ADMIN_ACCOUNT_ID, REGION_ACCOUNTS, accountRegion, isRegionAccountId, type AccountType, type AuthContext } from "./context";
 import { hashPassword, newOpaqueToken, tokenHash, verifyPassword } from "./password";
+import { sessionLifetimeSeconds } from "./session-lifetime";
 
-const SESSION_HOURS = 12;
 const WINDOW_MINUTES = 15;
 const MAX_FAILURES = 8;
 type Row = Record<string, unknown>;
@@ -24,7 +24,7 @@ function normalizeAccountId(value: string) {
   return byName ?? direct;
 }
 
-export async function loginAccount(rawAccountId: string, password: string, ip: string | null, userAgent: string | null) {
+export async function loginAccount(rawAccountId: string, password: string, ip: string | null, userAgent: string | null, rememberMe = false) {
   const accountId = normalizeAccountId(rawAccountId);
   ip = ip && isIP(ip) ? ip : null;
   if ((accountId !== ADMIN_ACCOUNT_ID && !isRegionAccountId(accountId)) || accountId.length > 80 || password.length > 1024) return { ok: false as const, reason: "INVALID" as const };
@@ -44,7 +44,13 @@ export async function loginAccount(rawAccountId: string, password: string, ip: s
     const active = await client.query(`SELECT count(*)::int AS count FROM recon.auth_sessions WHERE account_id=$1 AND revoked_at IS NULL AND expires_at > now()`, [accountId]);
     if (Number(active.rows[0]?.count ?? 0) >= Number(row.session_limit)) return { ok: false as const, reason: "SESSION_LIMIT" as const };
     const token = newOpaqueToken();
-    const session = await client.query(`INSERT INTO recon.auth_sessions(account_id, token_hash, expires_at, ip_address, user_agent) VALUES($1,$2,now() + interval '${SESSION_HOURS} hours',$3,$4) RETURNING id::text AS session_id`, [accountId, tokenHash(token), ip, userAgent]);
+    // Start the remembered term when the session is issued, after any lock wait.
+    const issuedAt = rememberMe ? "statement_timestamp()" : "now()";
+    const session = await client.query(
+      `INSERT INTO recon.auth_sessions(account_id, token_hash, expires_at, ip_address, user_agent, created_at)
+       VALUES($1,$2,${issuedAt} + $5::integer * interval '1 second',$3,$4,${issuedAt}) RETURNING id::text AS session_id`,
+      [accountId, tokenHash(token), ip, userAgent, sessionLifetimeSeconds(rememberMe)],
+    );
     await client.query(`INSERT INTO recon.auth_audit_logs(actor_account_id, action, target_account_id, result) VALUES($1,'LOGIN',$1,'success')`, [accountId]);
     return { ok: true as const, token, user: context({ ...row, session_id: session.rows[0].session_id }) };
   });

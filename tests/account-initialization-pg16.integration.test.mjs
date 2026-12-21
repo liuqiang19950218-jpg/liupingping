@@ -68,7 +68,7 @@ test("isolated PG16 initializes all 15 accounts, preserves mapping and rolls bac
     await client.query("CREATE SCHEMA recon");
     created = true;
     await client.query("CREATE TABLE recon.auth_accounts (account_id text PRIMARY KEY, account_name text NOT NULL, account_type text NOT NULL, region_name text, active boolean NOT NULL, session_limit int NOT NULL DEFAULT 7, password_hash text, password_changed_at timestamptz, updated_at timestamptz)");
-    await client.query("CREATE TABLE recon.auth_audit_logs (actor_account_id text, action text, target_account_id text, result text, details jsonb)");
+    await client.query("CREATE TABLE recon.auth_audit_logs (actor_account_id text, action text, target_account_id text, target_session_id bigint, result text, details jsonb)");
     await client.query("CREATE TABLE recon.auth_login_attempts (account_id text, ip_address inet, succeeded boolean, attempted_at timestamptz NOT NULL DEFAULT now())");
     await client.query("CREATE TABLE recon.auth_sessions (id bigserial PRIMARY KEY, account_id text, token_hash text, expires_at timestamptz, ip_address inet, user_agent text, created_at timestamptz NOT NULL DEFAULT now(), revoked_at timestamptz, revoked_reason text)");
     for (const [id, name] of accounts) await client.query("INSERT INTO recon.auth_accounts(account_id,account_name,account_type,region_name,active) VALUES($1,$2,$3,$4,true)", [id, name ?? "管理员", id === "ADMIN" ? "ADMIN_ACCOUNT" : "REGION_ACCOUNT", name]);
@@ -128,6 +128,46 @@ test("isolated PG16 initializes all 15 accounts, preserves mapping and rolls bac
     assert.equal((await auth.loginAccount("REGION_YANCHENG", "123456", null, null)).ok, false);
     assert.equal((await auth.loginAccount("REGION_YANCHENG", "changed-yancheng-password", null, null)).ok, true);
     assert.equal((await auth.loginAccount("REGION_NANJING", "123456", null, null)).ok, true);
+    const signIn = async (id, rememberMe) => {
+      const login = await auth.loginAccount(id, "123456", null, null, rememberMe);
+      assert.equal(login.ok, true);
+      const cookie = `recon_session=${login.token}`;
+      const lifetime = async () => (await client.query(
+        "SELECT extract(epoch FROM expires_at - created_at)::int AS seconds, token_hash FROM recon.auth_sessions WHERE id=$1",
+        [login.user.sessionId],
+      )).rows[0];
+      const issued = await lifetime();
+      assert.equal(issued.seconds, rememberMe ? 2592000 : 43200);
+      assert.notEqual(issued.token_hash, login.token);
+      return { ...login, cookie, lifetime };
+    };
+    const admin = await signIn("ADMIN", false);
+    const remembered = await signIn("REGION_SUZHOU", true);
+    assert.deepEqual((await auth.readAuthContext(remembered.cookie)).regionScope, { kind: "SELECTED", regions: ["苏州"] });
+    assert.deepEqual((await auth.readAuthContext(admin.cookie)).regionScope, { kind: "ALL" });
+    // Reads near expiry cannot slide the cutoff. Only a fresh login starts a new term.
+    await client.query("UPDATE recon.auth_sessions SET expires_at=clock_timestamp() + interval '1 minute' WHERE id=$1", [remembered.user.sessionId]);
+    const beforeRead = await remembered.lifetime();
+    assert.equal((await auth.readAuthContext(remembered.cookie)).sessionId, remembered.user.sessionId);
+    assert.deepEqual(await remembered.lifetime(), beforeRead);
+    await client.query("UPDATE recon.auth_sessions SET expires_at=now() WHERE id=$1", [remembered.user.sessionId]);
+    assert.equal(await auth.readAuthContext(remembered.cookie), null);
+    const fresh = await signIn("REGION_SUZHOU", true);
+    assert.notEqual(fresh.user.sessionId, remembered.user.sessionId);
+    assert.notEqual(fresh.token, remembered.token);
+    await auth.revokeSession(fresh.cookie, "logout");
+    assert.equal(await auth.readAuthContext(fresh.cookie), null);
+    const terminated = await signIn("REGION_SUZHOU", true);
+    await auth.revokeAccountSession(terminated.user.accountId, terminated.user.sessionId, admin.user);
+    assert.equal(await auth.readAuthContext(terminated.cookie), null);
+    const disabled = await signIn("REGION_SUZHOU", true);
+    await auth.updateAccount(disabled.user.accountId, false, undefined, admin.user);
+    assert.equal(await auth.readAuthContext(disabled.cookie), null);
+    await auth.updateAccount(disabled.user.accountId, true, undefined, admin.user);
+    assert.equal(await auth.readAuthContext(disabled.cookie), null);
+    const reset = await signIn("REGION_SUZHOU", true);
+    await auth.setAccountPassword(reset.user.accountId, "reset-suzhou-test-password", admin.user);
+    assert.equal(await auth.readAuthContext(reset.cookie), null);
     const changedHash = (await client.query("SELECT password_hash FROM recon.auth_accounts WHERE account_id='REGION_YANCHENG'")).rows[0].password_hash;
     const repeated = await initialize(urlText, "REGION_YANCHENG");
     assert.notEqual(repeated.code, 0);
