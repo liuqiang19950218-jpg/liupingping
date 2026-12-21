@@ -1,3 +1,4 @@
+import { settlementStatusSql } from "./settlement-status-sql";
 // PostgreSQL runtime read data layer (recon schema).
 // Phase 2A: READ ONLY. No INSERT/UPDATE/DELETE.
 // Amounts are returned as strings (numeric::text) so JS numbers never corrupt precision.
@@ -238,19 +239,7 @@ export async function getReconciliations(code: string, scope: RegionScope = { ki
               r.company_receivable::text,
               r.customer_book_amount::text,
               r.reconciliation_difference::text,
-              COALESCE(r.reconciliation_status,
-                CASE
-                  WHEN r.customer_book_amount IS NULL THEN '未对账'
-                  WHEN abs(COALESCE(r.company_receivable, 0) - r.customer_book_amount) < 0.01
-                    OR abs(COALESCE(r.company_receivable, 0) - r.customer_book_amount -
-                      COALESCE((SELECT sum(d.difference_amount)
-                        FROM recon.difference_items d
-                        WHERE d.reconciliation_id = r.id AND d.deleted_at IS NULL
-                          AND (d.category IN ('other', 'other_without_invoice')
-                            OR NULLIF(btrim(d.invoice_no), '') IS NOT NULL)), 0)) < 0.01
-                    THEN '已对清'
-                  ELSE '未对清'
-                END) AS reconciliation_status,
+              ${settlementStatusSql} AS reconciliation_status,
               r.bad_debt_amount::text,
               r.bad_debt_reason,
               r.adjustment_amount::text,

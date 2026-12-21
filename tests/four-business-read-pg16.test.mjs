@@ -26,6 +26,8 @@ test("PG16 missing status uses original balance rule, keeps Q1, isolates regions
   assert.match(new URL(url).pathname, /test/i, "requires explicitly isolated test database");
   const client = new pg.Client({ connectionString: url });
   await client.connect();
+  const previousDatabaseUrl = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = url;
   let created = false;
   try {
     assert.equal((await client.query("SELECT to_regnamespace('recon') AS schema")).rows[0].schema, null);
@@ -42,6 +44,9 @@ test("PG16 missing status uses original balance rule, keeps Q1, isolates regions
         reconciliation_status text, bad_debt_amount numeric, bad_debt_reason text,
         adjustment_amount numeric, adjustment_reason text, solution text, solution_date date,
         owner_id text, owner_name text, manual_resolution_status text, financial_attention text);
+      CREATE TABLE recon.material_status(reconciliation_id text, deleted_at timestamptz, material_type text, raw_value text, provided boolean);
+      CREATE TABLE recon.followup_items(id text, reconciliation_id text, deleted_at timestamptz);
+      CREATE TABLE recon.followup_events(followup_item_id text, occurred_at timestamptz);
       CREATE TABLE recon.difference_items(reconciliation_id text, category text, invoice_no text, difference_amount numeric, deleted_at timestamptz);
       INSERT INTO recon.quarters VALUES('q1','2026-Q1'),('q2','2026-Q2');
       INSERT INTO recon.account_sets VALUES('a','账套');
@@ -99,11 +104,20 @@ test("PG16 missing status uses original balance rule, keeps Q1, isolates regions
     assert.ok(own.every(row => row.region === "苏州"));
     const { aggregateCockpit } = await import("../lib/cockpit-global-aggregate.mjs");
     const summary = aggregateCockpit({ reconciliations:q2, differences:[], followups:[], materials:[], regionNames:[], filters:{region:"全部",accountSet:"全部",owner:"全部",customer:"",cleared:"全部",follow:"全部"} });
+    const { getRegionSummary } = await import("../lib/server/recon/dashboard-summary.ts");
+    const regions = await getRegionSummary("2026-Q2");
+    const sz = regions.find(row => row.region === "苏州");
+    assert.equal(sz.settledCount,2);
+    assert.equal(sz.unsettledCount,1);
+    assert.equal(sz.unreconciledCount,1);
+    assert.equal(sz.companyReceivable,"200");
     assert.equal(summary.metrics.allCustomerCount,5);
     assert.equal(summary.metrics.unaccounted,1);
     assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.reconciliations WHERE reconciliation_status IS NULL")).rows[0].n,5);
   } finally {
     if (created) await client.query("DROP SCHEMA recon CASCADE");
     await client.end();
+    if(previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL=previousDatabaseUrl;
   }
 });

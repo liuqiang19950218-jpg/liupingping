@@ -1,3 +1,4 @@
+import { settlementStatusSql } from "./settlement-status-sql";
 import { withPostgresClient } from "../../../db/postgres";
 
 export type RegionSummary = {
@@ -29,7 +30,7 @@ export async function getRegionSummary(code: string): Promise<RegionSummary[]> {
   return withPostgresClient(async (client) => {
     const result = await client.query(`
       WITH rows AS (
-        SELECT r.id, c.region_id, r.reconciliation_status, r.customer_book_amount,
+        SELECT r.id, c.region_id, ${settlementStatusSql} AS reconciliation_status, r.customer_book_amount,
                r.company_receivable AS receivable,
                r.reconciliation_difference AS difference,
                r.solution_date, r.manual_resolution_status,
