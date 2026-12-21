@@ -24,7 +24,7 @@ registerHooks({
     const path = url.startsWith("file:") ? fileURLToPath(url).replaceAll("\\", "/") : "";
     if (path.endsWith("/lib/server/auth/accounts.ts")) return {
       format: "module", shortCircuit: true,
-      source: `export async function loginAccount(id,password){globalThis.__httpsOriginFixture.loginCalls++;return password === "correct" ? {ok:true,token:"fixture-token",user:{accountId:id,accountName:id,accountType:id === "ADMIN" ? "ADMIN_ACCOUNT" : "REGION_ACCOUNT",regionScope:id === "ADMIN" ? {kind:"ALL"} : {kind:"SELECTED",regions:["南京"]}}} : {ok:false,reason:"INVALID"}};
+      source: `export async function loginAccount(id,password,ip,agent,rememberMe){globalThis.__httpsOriginFixture.loginCalls++;globalThis.__httpsOriginFixture.rememberMe=rememberMe;return password === "correct" ? {ok:true,token:"fixture-token",user:{accountId:id,accountName:id,accountType:id === "ADMIN" ? "ADMIN_ACCOUNT" : "REGION_ACCOUNT",regionScope:id === "ADMIN" ? {kind:"ALL"} : {kind:"SELECTED",regions:["南京"]}}} : {ok:false,reason:"INVALID"}};
       export async function readAuthContext(cookie){return cookie ? {accountId:"REGION_NANJING",accountName:"南京",accountType:"REGION_ACCOUNT",regionScope:{kind:"SELECTED",regions:["南京"]},sessionId:"fixture",authenticated:true} : null}
       export async function revokeSession(){globalThis.__httpsOriginFixture.revoked=true}`,
     };
@@ -84,4 +84,40 @@ test("HTTPS login and logout keep Secure, HttpOnly and SameSite Strict", async (
   assert.equal(logout.status, 200);
   assert.equal(globalThis.__httpsOriginFixture.revoked, true);
   assert.match(logout.headers.get("set-cookie"), /; HttpOnly; SameSite=Strict; Max-Age=0; Secure/);
+});
+
+test("remember me requires HTTPS and a boolean opt-in and sets only an opaque Secure cookie", async () => {
+  const send = (url, requestHeaders, extra) => login.POST(new Request(url, {
+    method: "POST", headers: requestHeaders,
+    body: JSON.stringify({ accountId: "REGION_NANJING", password: "correct", ...extra }),
+  }));
+  const optedIn = await send(internalUrl, headers, { rememberMe: true });
+  assert.equal(optedIn.status, 200);
+  assert.equal(globalThis.__httpsOriginFixture.rememberMe, true);
+  assert.equal(optedIn.headers.get("set-cookie"), "recon_session=fixture-token; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000; Secure");
+  assert.deepEqual(Object.keys(await optedIn.json()), ["user"]);
+  const optedOut = await send(internalUrl, headers, { rememberMe: false });
+  assert.match(optedOut.headers.get("set-cookie"), /Max-Age=43200; Secure$/);
+  for (const rememberMe of ["true", 1, null]) {
+    const response = await send(internalUrl, headers, { rememberMe });
+    assert.equal(response.status, 400);
+    assert.equal(response.headers.has("set-cookie"), false);
+  }
+  const wrong = await send(internalUrl, headers, { rememberMe: true, password: "wrong" });
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.headers.has("set-cookie"), false);
+  delete process.env.V3_PUBLIC_APP_ORIGIN;
+  try {
+    const local = "http://127.0.0.1:39000";
+    const before = globalThis.__httpsOriginFixture.loginCalls;
+    const insecure = await send(local + "/api/auth/login", { origin: local, "x-forwarded-proto": "https" }, { rememberMe: true });
+    assert.equal(insecure.status, 400);
+    assert.equal(insecure.headers.has("set-cookie"), false);
+    assert.equal(globalThis.__httpsOriginFixture.loginCalls, before);
+    const ordinary = await send(local + "/api/auth/login", { origin: local }, {});
+    assert.equal(ordinary.status, 200);
+    assert.match(ordinary.headers.get("set-cookie"), /Max-Age=43200$/);
+  } finally {
+    process.env.V3_PUBLIC_APP_ORIGIN = publicOrigin;
+  }
 });
