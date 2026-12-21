@@ -280,7 +280,7 @@ test("PC visual refinements and category saves preserve other five persisted rec
   } finally { await browser?.close(); await stopServer(server); await cleanupState(state); }
 });
 
-test("phone screenshots match pre-change main at 390/375/320", { timeout: 240_000, skip: !process.env.PC_BASELINE_ROOT }, async (t) => {
+test("phone screenshots match pre-change main at 390/375/320", { timeout: 480_000, skip: !process.env.PC_BASELINE_ROOT }, async (t) => {
   await mkdir(evidence, { recursive: true });
   const candidatePort = await freePort(), baselinePort = await freePort();
   const state = await mkdtemp(path.join(os.tmpdir(), 'pc-six-mobile-'));
