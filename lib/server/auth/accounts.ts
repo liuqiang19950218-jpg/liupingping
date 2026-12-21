@@ -110,7 +110,7 @@ export async function updateAccount(accountId: string, active: boolean | undefin
     if (!result.rowCount) throw new Error("账号不存在");
     if (sessionLimit !== undefined) await client.query(`UPDATE recon.auth_sessions SET revoked_at=clock_timestamp(),revoked_reason=\'limit_reduced\' WHERE id IN (SELECT id FROM recon.auth_sessions WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>clock_timestamp() ORDER BY created_at,id OFFSET $2)`, [accountId, sessionLimit]);
     if (active === false) await client.query(`UPDATE recon.auth_sessions SET revoked_at=now(),revoked_reason='account_disabled' WHERE account_id=$1 AND revoked_at IS NULL`, [accountId]);
-    await client.query(`INSERT INTO recon.auth_audit_logs(actor_account_id,action,target_account_id,result,details) VALUES($1,'ACCOUNT_UPDATE',$2,'success',jsonb_build_object('active',$3,'sessionLimit',$4))`, [actor.accountId, accountId, active ?? null, sessionLimit ?? null]);
+    await client.query(`INSERT INTO recon.auth_audit_logs(actor_account_id,action,target_account_id,result,details) VALUES($1,'ACCOUNT_UPDATE',$2,'success',jsonb_build_object('active',$3::boolean,'sessionLimit',$4::integer))`, [actor.accountId, accountId, active ?? null, sessionLimit ?? null]);
     return result.rows[0];
   });
 }
