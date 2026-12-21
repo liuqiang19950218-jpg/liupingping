@@ -52,8 +52,8 @@ test("Worker retires every local-state method without touching D1, regardless of
   assert.equal(await image.text(), "image-ok");
 });
 
-function differenceFixture({ matched = true, category = "returned_invoice" } = {}) {
-  const state = { category, invoiceNo: "INV-1", invoiceDate: "2026-01-02", amount: "100.00", verificationStatus: "matched", description: "original" };
+function differenceFixture({ matched = true, category = "returned_invoice", verificationStatus = "matched" } = {}) {
+  const state = { category, invoiceNo: "INV-1", invoiceDate: "2026-01-02", amount: "100.00", verificationStatus, description: "original" };
   const calls = [];
   const rows = (items) => ({ rows: items, rowCount: items.length });
   const client = { async query(sql, params = []) {
@@ -62,7 +62,7 @@ function differenceFixture({ matched = true, category = "returned_invoice" } = {
     if (sql.includes("FROM recon.auth_sessions")) return rows([{ id: auth.sessionId }]);
     if (sql.startsWith("SELECT set_config")) return rows([]);
     if (sql.includes("reg.name AS region")) return rows([{ region: "苏州" }]);
-    if (sql.includes("FROM recon.difference_items d")) return rows([{ id: itemId, reconciliation_id: reconciliationId, invoice_no: state.invoiceNo, invoice_date: state.invoiceDate, category: state.category, difference_amount: state.amount, quarter_code: "2026-Q1" }]);
+    if (sql.includes("FROM recon.difference_items d")) return rows([{ id: itemId, reconciliation_id: reconciliationId, invoice_no: state.invoiceNo, invoice_date: state.invoiceDate, category: state.category, difference_amount: state.amount, verification_status: state.verificationStatus, quarter_code: "2026-Q1" }]);
     if (sql.includes("FROM recon.reconciliations r") && sql.includes("r.company_receivable::text")) return rows([{ id: reconciliationId, quarter_id: reconciliationId, quarter_code: "2026-Q1", company_receivable: "100.00" }]);
     if (sql.includes("FROM recon.quarters WHERE code")) return rows([{ id: reconciliationId }]);
     if (sql.includes("FROM recon.ledger_verification_entries e")) return rows(matched ? [{ dataset_type: "HISTORICAL_BASE", dataset_id: reconciliationId }] : []);
@@ -84,11 +84,11 @@ function differenceFixture({ matched = true, category = "returned_invoice" } = {
 
 test("status-only forged matched and mismatched both use the actual ledger decision", async () => {
   for (const supplied of ["matched", "mismatched"]) {
-    const valid = differenceFixture({ matched: true });
+    const valid = differenceFixture({ matched: true, verificationStatus: "pending" });
     const result = await valid.service.updateDifferenceItem(auth, "2026-Q1", reconciliationId, itemId, { verificationStatus: supplied });
     assert.equal(result.verificationStatus, "matched");
     assert.equal(valid.calls.filter((call) => call.sql.includes("FROM recon.ledger_verification_entries e")).length, 1);
-    const invalid = differenceFixture({ matched: false });
+    const invalid = differenceFixture({ matched: false, verificationStatus: "pending" });
     await assert.rejects(invalid.service.updateDifferenceItem(auth, "2026-Q1", reconciliationId, itemId, { verificationStatus: supplied }), { status: 409 });
     assert.equal(invalid.calls.some((call) => call.sql.startsWith("UPDATE recon.difference_items SET")), false);
   }
@@ -206,5 +206,34 @@ test("transfer verifies the copied invoice number, date and amount against the t
     const fixture = transferFixture({ [field]: value, matched: (params) => { assert.deepEqual(params, expected); return true; } });
     await transfer(fixture);
     assert.equal(fixture.committed[0].params[6], "matched");
+  }
+});
+
+test("twenty legacy matched rows keep status only when normalized invoice identity stays unchanged", async () => {
+  for (let index = 0; index < 20; index++) {
+    const fixture = differenceFixture({ matched: false, category: ["transit","returned_invoice","lost_invoice","equipment","other_with_invoice"][index % 5] });
+    fixture.state.invoiceNo = "LEGACY-" + index;
+    fixture.state.amount = index === 19 ? "9999999999999999.99" : (100 + index) + ".00";
+    const result = await fixture.service.updateDifferenceItem(auth, "2026-Q1", reconciliationId, itemId, {
+      invoiceNo: fixture.state.invoiceNo, invoiceDate: fixture.state.invoiceDate,
+      differenceAmount: index === 19 ? fixture.state.amount : 100 + index,
+      verificationStatus: "matched", differenceDescription: "historical note " + index,
+    });
+    assert.equal(result.verificationStatus, "matched");
+    assert.equal(fixture.calls.some(call => call.sql.includes("FROM recon.ledger_verification_entries e")), false);
+    for (const patch of [{invoiceNo:"CHANGED"}, {invoiceDate:"2026-01-03"}, {differenceAmount:"99.99"}]) {
+      const writesBefore=fixture.calls.filter(call=>call.sql.startsWith("UPDATE recon.difference_items SET")).length;
+      await assert.rejects(fixture.service.updateDifferenceItem(auth,"2026-Q1",reconciliationId,itemId,patch),{status:409});
+      assert.equal(fixture.calls.filter(call=>call.sql.startsWith("UPDATE recon.difference_items SET")).length,writesBefore);
+    }
+  }
+});
+
+test("matched status supplied by the client cannot upgrade pending or mismatched records",async()=>{
+  for(const verificationStatus of ["pending","mismatched","not_applicable"]){
+    const fixture=differenceFixture({matched:false,verificationStatus});
+    await assert.rejects(fixture.service.updateDifferenceItem(auth,"2026-Q1",reconciliationId,itemId,{
+      invoiceNo:fixture.state.invoiceNo,invoiceDate:fixture.state.invoiceDate,differenceAmount:fixture.state.amount,verificationStatus:"matched",
+    }),{status:409});
   }
 });
