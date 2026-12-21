@@ -108,6 +108,10 @@ export default function Home() {
     </aside>
     <section className="work-area">
       <header className="work-header"><div><span className="mobile-work-brand" aria-hidden="true">☰ {T.brand}</span><h1>{title}</h1><p>{hint}</p></div>{view === "problem" ? <div className="problem-header-actions"><small>{`◷ 数据更新时间：${updatedAt}`}</small><button onClick={() => window.dispatchEvent(new Event("problem-dashboard-refresh"))}>↻ 刷新数据</button><button className="primary" onClick={() => openTracker()}>进入未解决客户跟进 ›</button></div> : <div className="header-status"><span className="header-user">◉ {user.name}</span><small>{`数据更新时间：${updatedAt}`}</small><button onClick={() => setPasswordOpen(true)}>修改密码</button><button onClick={() => void logout()}>退出</button></div>}</header>
+      <div className="mobile-account-bar" style={{ display: "none" }}>
+        <span>{user.name}</span>
+        <button type="button" onClick={() => void logout()}>退出登录</button>
+      </div>
       <div className="work-content">
         {view !== "current" && view !== "import" && (view === "problem" ? <div className="pc-problem-quarter"><GlobalQuarterFilter /></div> : <GlobalQuarterFilter />)}
         {view === "history" ? <><CurrentYearLinkedSummary/><section className="dashboard-management-layer"><Q1ActionPanel isAdmin={user.accountType === "ADMIN_ACCOUNT"} ownRegions={user.regionScope.kind === "SELECTED" ? user.regionScope.regions : []}/><Q1SpecialPanels isAdmin={user.accountType === "ADMIN_ACCOUNT"} ownRegions={user.regionScope.kind === "SELECTED" ? user.regionScope.regions : []}/></section><ReconciliationHistoryDashboard/></> : view === "current" ? <QuarterlyReconciliation/> : view === "import" ? <QuarterlyReconciliation mode="import"/> : view === "tracker" ? <UnresolvedFollowupDashboard isAdmin={user.accountType === "ADMIN_ACCOUNT"}/> : view === "problem" ? <ProblemDashboard onOpenFollowup={openTracker}/> : <ManagementCockpit activeTab={tab} onTabChange={setTab} isAdmin={user.accountType === "ADMIN_ACCOUNT"} ownRegions={user.regionScope.kind === "SELECTED" ? user.regionScope.regions : []}/>}

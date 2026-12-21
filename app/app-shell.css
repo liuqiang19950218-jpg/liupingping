@@ -56,3 +56,9 @@
   .app-shell > .mobile-bottom-nav > button span { font-size:11px; font-weight:500; }
   .app-shell > .mobile-bottom-nav > button i { font-size:20px; height:22px; line-height:22px; }
 }
+
+@media (max-width: 760px) {
+  .app-shell .mobile-account-bar { display: flex !important; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 12px; border-bottom: 1px solid #dce5ef; background: #fff; color: #294466; font-size: 13px; }
+  .app-shell .mobile-account-bar > span { min-width: 0; overflow-wrap: anywhere; }
+  .app-shell .mobile-account-bar > button { flex-shrink: 0; height: 36px; margin: 0; padding: 0 12px; border: 1px solid #cbd8e8; border-radius: 7px; background: #f3f8fe; color: #294466; font-size: 13px; }
+}
