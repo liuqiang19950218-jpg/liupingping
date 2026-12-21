@@ -10,7 +10,7 @@ test("save failures use one persistent body-portal notification above every reco
   assert.match(page, /createPortal\([\s\S]*document\.body/);
   assert.match(page, /const \[saveError, setSaveError\] = useState\(""\)/);
   assert.match(page, /setSaveError\(error instanceof Error \? `保存失败：\$\{error\.message\}。未使用本地数据回退。`/);
-  assert.match(page, /setSaveError\(""\);\s*setActive\(null\);/);
+  assert.match(page, /setSaveError\(""\);\s*if \(categoryToSave\)[\s\S]*?else \{\s*setActive\(null\);/);
   assert.doesNotMatch(page, removedVoiceLifecycle);
   assert.match(page, /GlobalSaveErrorNotification message=\{saveError\}/);
   assert.match(page, /aria-label="关闭保存失败提示"/);

@@ -8,8 +8,8 @@ test("voice transcript uses form state and the original save-success flow comple
     readFile(new URL("../app/VoiceInputButton.tsx", import.meta.url), "utf8"),
   ]);
   assert.match(voiceButton, /onChange\(appendVoiceTranscript\(value, transcript\)\)/);
-  assert.match(page, /if \(Object\.keys\(reconciliationPatch\)\.length\) await reconciliationApi\.patch/);
-  assert.match(page, /setMessage\("已保存到 PostgreSQL。显示内容已按服务端确认结果刷新。"\);\s*setSaveError\(""\);\s*setActive\(null\);/);
+  assert.match(page, /if \(!categoryToSave && Object\.keys\(reconciliationPatch\)\.length\) await reconciliationApi\.patch/);
+  assert.match(page, /setMessage\("已保存到 PostgreSQL。显示内容已按服务端确认结果刷新。"\);\s*setSaveError\(""\);\s*if \(categoryToSave\)[\s\S]*?else \{\s*setActive\(null\);/);
   assert.doesNotMatch(page, new RegExp(["stop", "Solution", "Recording"].join("")));
 });
 
