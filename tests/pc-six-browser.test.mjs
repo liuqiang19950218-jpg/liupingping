@@ -328,3 +328,45 @@ test("phone screenshots match pre-change main at 390/375/320", { timeout: 480_00
     t.diagnostic(`${results.length} phone comparisons (identical layout/styles, pixel-channel tolerance 1/255) across administrator/region accounts and 390/375/320 phone viewports`);
   } finally { await browser?.close(); await stopServer(candidate); await stopServer(baseline); await cleanupState(state); }
 });
+
+test("legacy matched invoice display and saves remain compatible on PC and phones", {timeout:120_000}, async()=>{
+  await mkdir(evidence,{recursive:true});
+  const port=await freePort(), state=await mkdtemp(path.join(os.tmpdir(),"pc-six-legacy-"));
+  let server,browser;
+  try{
+    server=await startTestServer(port,state);browser=await startBrowser();
+    for(const width of [1440,390,320]){
+      const mobile=width<=760;
+      const f=await fixture(browser,{width,height:900},mobile);
+      const old=f.items[0];
+      f.items.splice(0,1,...Array.from({length:20},(_,i)=>({...old,id:"legacy-"+i,verificationStatus:"matched",differenceDescription:"legacy-note-"+i})));
+      let probes=0;
+      await f.context.route("**/ledger/verify",async route=>{probes++;await route.fulfill({json:{status:"not_found",matched:false}})});
+      await loaded(f.page,port);await openForm(f.page,mobile);await openType(f.page,0);
+      await f.page.waitForTimeout(650);
+      assert.equal(await f.page.getByText("往来明细核验：正确",{exact:true}).count(),20);
+      assert.equal(probes,0);
+      const amount=f.page.locator('.difference-detail-drawer input[type="number"]').first();
+      await amount.fill("101");
+      await f.page.getByText("往来明细未找到此发票",{exact:true}).waitFor();
+      assert.ok(probes>0);
+      await amount.fill("100");
+      await f.page.waitForFunction(()=>[...document.querySelectorAll(".drawer-verification.correct")].length===20);
+      await f.page.locator('.difference-detail-drawer textarea').first().fill("compatible note");
+      if(process.env.HISTORICAL_COMPAT_EVIDENCE_DIR)await f.page.screenshot({path:path.join(process.env.HISTORICAL_COMPAT_EVIDENCE_DIR,`legacy-${width}.png`)});
+      if(mobile){
+        await f.page.getByRole("button",{name:"关闭差额明细",exact:true}).click();
+        await f.page.locator(".top-save-button").click();
+        await f.page.waitForSelector(".sales-modal",{state:"detached"});
+      }else{
+        await f.page.locator(".pc-difference-save").click();
+        await f.page.waitForFunction(()=>!document.querySelector(".pc-difference-save").disabled);
+      }
+      assert.equal(f.writes.length,1);
+      assert.deepEqual(f.writes[0].input,{differenceDescription:"compatible note"});
+      assert.ok(f.items.filter(row=>row.id.startsWith("legacy-")).every(row=>row.verificationStatus==="matched"));
+      assert.deepEqual(f.faults,[]);
+      await f.context.close();
+    }
+  }finally{await browser?.close();await stopServer(server);await cleanupState(state);}
+});

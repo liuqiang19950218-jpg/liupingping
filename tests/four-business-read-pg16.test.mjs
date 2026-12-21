@@ -92,6 +92,47 @@ test("PG16 missing status uses original balance rule, keeps Q1, isolates regions
     assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"A",invoiceDate:"2026-04-02",amount:"100"})).matched,false);
     assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"A",invoiceDate:"2026-04-02",amount:"150"})).matched,false);
     assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.ledger_verification_entries")).rows[0].n,8);
+
+    await client.query(`
+      CREATE TABLE recon.auth_accounts(account_id text,account_type text,region_name text,active boolean);
+      CREATE TABLE recon.auth_sessions(id text,account_id text,revoked_at timestamptz,expires_at timestamptz);
+      INSERT INTO recon.auth_accounts VALUES('REGION_SUZHOU','REGION_ACCOUNT','苏州',true);
+      INSERT INTO recon.auth_sessions VALUES('session','REGION_SUZHOU',null,now()+interval '1 day');
+      ALTER TABLE recon.difference_items
+        ADD id text DEFAULT gen_random_uuid()::text,
+        ADD invoice_date date,
+        ADD difference_description text,
+        ADD verification_status text,
+        ADD attachment_keys jsonb DEFAULT '[]',
+        ADD created_by_account_id text,
+        ADD data_source text,
+        ADD updated_at timestamptz,
+        ADD version int DEFAULT 1;
+    `);
+    const { updateDifferenceItem, createDifferenceItem } = await import("../lib/server/recon/write.ts");
+    const auth={accountId:"REGION_SUZHOU",accountType:"REGION_ACCOUNT",regionScope:{kind:"SELECTED",regions:["苏州"]},sessionId:"session"};
+    for(let index=0;index<20;index++){
+      await client.query("INSERT INTO recon.difference_items(id,reconciliation_id,category,invoice_no,invoice_date,difference_amount,verification_status) VALUES($1,'explained','transit','A','2026-04-02',100,'matched')",["legacy-"+index]);
+      const result=await updateDifferenceItem(auth,"2026-Q2","explained","legacy-"+index,{
+        invoiceNo:"A",invoiceDate:"2026-04-02",differenceAmount:100,verificationStatus:"matched",differenceDescription:"compatibility-"+index,
+      });
+      assert.equal(result.verificationStatus,"matched");
+      for(const patch of [{invoiceNo:"MISSING"},{invoiceDate:"2026-04-03"},{differenceAmount:"101.00"}]){
+        await assert.rejects(updateDifferenceItem(auth,"2026-Q2","explained","legacy-"+index,patch),error=>error.status===409);
+      }
+    }
+    const createBody={category:"transit",invoiceNo:"A",invoiceDate:"2026-04-02",differenceAmount:"100.00"};
+    await assert.rejects(createDifferenceItem(auth,"2026-Q2","explained",createBody),error=>error.status===409);
+    assert.equal((await createDifferenceItem(auth,"2026-Q2","explained",{...createBody,invoiceDate:"2026-04-01",differenceAmount:"150.00"})).verificationStatus,"matched");
+    await client.query("INSERT INTO recon.difference_items(id,reconciliation_id,category,invoice_no,invoice_date,difference_amount,verification_status) VALUES('pending','explained','transit','A','2026-04-02',100,'pending')");
+    await assert.rejects(updateDifferenceItem(auth,"2026-Q2","explained","pending",{verificationStatus:"matched"}),error=>error.status===409);
+    assert.equal((await updateDifferenceItem(auth,"2026-Q2","explained","legacy-0",{invoiceDate:"2026-04-01",differenceAmount:"150.00"})).verificationStatus,"matched");
+    await assert.rejects(updateDifferenceItem(auth,"2026-Q2","explained","legacy-0",{invoiceDate:"2026-04-02",differenceAmount:"100.00"}),error=>error.status===409);
+    assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.difference_items WHERE id LIKE 'legacy-%' AND verification_status='matched'")).rows[0].n,20);
+    assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.ledger_verification_entries")).rows[0].n,8);
+    // Restore only this isolated test's settlement fixtures after the write-path assertions.
+    await client.query("DELETE FROM recon.difference_items WHERE id LIKE 'legacy-%' OR id='pending' OR difference_amount=150");
+
     const { getReconciliations } = await import("../lib/server/recon/recon.ts");
     const q1 = await getReconciliations("2026-Q1", { kind: "ALL" }, client);
     assert.equal(q1[0].reconciliationStatus, "已对清");

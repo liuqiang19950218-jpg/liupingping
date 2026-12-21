@@ -1,3 +1,4 @@
+import { preserveMatchedInvoice } from "../../preserve-matched-invoice";
 // PostgreSQL runtime WRITE data layer (recon schema).
 // Phase 2B: business write APIs. Every write is quarter-scoped AND
 // reconciliation-scoped — a child item can never be reached across quarters.
@@ -199,11 +200,11 @@ async function resolveDifferenceItemInQuarter(
   client: { query: (sql: string, params?: unknown[]) => Promise<{ rowCount: number | null; rows: Row[] }> },
   quarterCode: string,
   itemId: string,
-): Promise<{ id: string; reconciliationId: string; invoiceNo: string | null; invoiceDate: string | null; category: string; differenceAmount: string | null }> {
+): Promise<{ id: string; reconciliationId: string; invoiceNo: string | null; invoiceDate: string | null; category: string; differenceAmount: string | null; verificationStatus: string }> {
   const res = await client.query(
     `SELECT d.id, d.reconciliation_id::text, d.invoice_no,
             to_char(d.invoice_date, 'YYYY-MM-DD') AS invoice_date,
-            d.category, d.difference_amount::text AS difference_amount,
+            d.category, d.difference_amount::text AS difference_amount, d.verification_status,
             q.code AS quarter_code
      FROM recon.difference_items d
      JOIN recon.reconciliations r ON r.id = d.reconciliation_id
@@ -221,6 +222,7 @@ async function resolveDifferenceItemInQuarter(
     invoiceDate: (row.invoice_date as string | null) ?? null,
     category: row.category as string,
     differenceAmount: (row.difference_amount as string | null) ?? null,
+    verificationStatus: row.verification_status as string,
   };
 }
 
@@ -612,19 +614,23 @@ export async function updateDifferenceItem(
     if ("differenceDescription" in input) {
       pushSet("difference_description", normalizeString(input.differenceDescription, "差额说明"));
     }
-    // A status-only request also needs a fresh ledger decision. Unrelated edits
-    // leave an existing verification result untouched.
+    // The row is locked above. Trust only its stored matched status when the
+    // normalized invoice identity and category are unchanged.
+    const preserveMatched = LEDGER_VERIFICATION_CATEGORIES.has(nextCategory) &&
+      preserveMatchedInvoice(item, {
+        category: nextCategory, invoiceNo: nextInvoiceNo,
+        invoiceDate: nextInvoiceDate, differenceAmount: nextAmount,
+      });
     if (verificationFieldsChanged || "verificationStatus" in input) {
       if ("verificationStatus" in input) normalizeVerificationStatus(input.verificationStatus);
-      const enforced = await enforceLedgerVerification(
-        client,
-        quarterCode,
-        nextCategory,
-        nextInvoiceNo,
-        nextInvoiceDate,
-        nextAmount,
-      );
-      pushSet("verification_status", enforced.verificationStatus);
+      if (preserveMatched) {
+        pushSet("verification_status", item.verificationStatus);
+      } else {
+        const enforced = await enforceLedgerVerification(
+          client, quarterCode, nextCategory, nextInvoiceNo, nextInvoiceDate, nextAmount,
+        );
+        pushSet("verification_status", enforced.verificationStatus);
+      }
     }
     if ("attachmentKeys" in input) {
       await validateAttachmentReferences(client, reconciliationId, normalizeAttachmentKeys(input.attachmentKeys));

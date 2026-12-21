@@ -4,12 +4,14 @@ import * as XLSX from "xlsx";
 import {
   ChangeEvent,
   type PointerEvent as ReactPointerEvent,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { preserveMatchedInvoice } from "../lib/preserve-matched-invoice";
 import { quarterOf } from "./quarter-storage";
 import { ImportDashboard } from "./ImportDashboard";
 import { DataImportCenter } from "./DataImportCenter";
@@ -2331,6 +2333,7 @@ export function QuarterlyReconciliation({
               onClose={() => setActiveDifferenceType(null)}
               onPreview={setPreviewImage}
               quarter={activeQuarter}
+              persistedItems={apiDifferenceItems[apiIds[active]] ?? []}
               saving={saving}
               savingCurrentType={savingDifferenceType === activeDifferenceType}
               onSave={() => void commit(activeDifferenceType)}
@@ -2631,6 +2634,7 @@ function DifferenceDetailDrawer({
   onClose,
   onPreview,
   quarter,
+  persistedItems,
   saving,
   savingCurrentType,
   onSave,
@@ -2641,12 +2645,18 @@ function DifferenceDetailDrawer({
   onClose: () => void;
   onPreview: (image: string) => void;
   quarter: string;
+  persistedItems: DifferenceItem[];
   saving: boolean;
   savingCurrentType: boolean;
   onSave: () => void;
 }) {
   const meta = DIFFERENCE_SUMMARIES.find((item) => item.type === type)!;
   const entries = entriesFor(form, type);
+  const existingInvoiceIsMatched = useCallback((entry: InvoiceEntry) =>
+    preserveMatchedInvoice(persistedItems.find((item) => item.id === entry.id), {
+      category: toApiDifferenceCategory(type), invoiceNo: entry.invoice,
+      invoiceDate: entry.date, differenceAmount: entry.amount,
+    }), [persistedItems, type]);
   const meaningfulEntries = meta.invoice
     ? meaningfulInvoiceEntries(entries as InvoiceEntry[])
     : (entries as OtherEntry[]).filter(
@@ -2777,7 +2787,7 @@ function DifferenceDetailDrawer({
     } catch (error) { window.alert(error instanceof Error ? error.message : '图片优化失败，请重新选择图片。'); }
   };
   useEffect(() => {
-    const candidates = entries.map((entry, index) => ({ entry: entry as InvoiceEntry, index })).filter(({ entry }) => meta.invoice && hasInvoiceNumber(entry) && entry.invoice && entry.date && entry.amount !== "");
+    const candidates = entries.map((entry, index) => ({ entry: entry as InvoiceEntry, index })).filter(({ entry }) => meta.invoice && hasInvoiceNumber(entry) && entry.invoice && entry.date && entry.amount !== "" && !existingInvoiceIsMatched(entry));
     if (!candidates.length || !quarter) return;
     verifyRequest.current?.abort();
     const controller = new AbortController(); verifyRequest.current = controller;
@@ -2788,9 +2798,10 @@ function DifferenceDetailDrawer({
       })).then((results) => { if (!controller.signal.aborted) setVerificationResults(Object.fromEntries(results.filter((item): item is readonly [number, "matched" | "not_found" | "error"] => item !== null))); });
     }, 400);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [entries, meta.invoice, quarter]);
+  }, [entries, meta.invoice, quarter, existingInvoiceIsMatched]);
   const verification = (entry: InvoiceEntry, index: number) => {
     if (!hasInvoiceNumber(entry)) return null;
+    if (existingInvoiceIsMatched(entry)) return { label: "往来明细核验：正确", kind: "correct" };
     if (!entry.date || !entry.invoice || entry.amount === "") {
       return { label: "\u5f85\u6838\u9a8c", kind: "pending" };
     }
