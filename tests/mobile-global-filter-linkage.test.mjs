@@ -254,3 +254,55 @@ test("mobile account area logs out and revisits require login; PC retains its ex
     // Each state directory is isolated under the OS temporary directory.
   }
 });
+
+test("quarter text, three detail status labels and duplicate invoice autofill work on PC and phones", { timeout: 120_000 }, async () => {
+  const port = await freePort(), state = await mkdtemp(path.join(os.tmpdir(), "recon-four-business-"));
+  let server, browser;
+  try {
+    server = await startTestServer(port, state); browser = await startBrowser();
+    for (const width of [1440, 1280, 1100, 390, 375, 320]) {
+      const context = await browser.newContext({ viewport:{width,height:900}, isMobile:width<=760, hasTouch:width<=760 });
+      await context.route("**/api/**", async route => {
+        const url = new URL(route.request().url()); let result;
+        if (url.pathname.endsWith("/ledger/resolve")) result={results:[{invoiceNumber:"DUPLICATE-TEST",status:"resolved",invoiceDate:"2026-04-01",invoiceAmount:"150.00",candidateDates:["2026-04-01"]}]};
+        else if(url.pathname.endsWith("/ledger/verify")) {
+          const body=route.request().postDataJSON();
+          assert.equal(body.amount,"150.00"); assert.equal(body.invoiceDate,"2026-04-01");
+          result={status:"matched",matched:true};
+        } else {
+          result=responseFor(url.href);
+          if(url.pathname.endsWith("/reconciliations")) result={...result,reconciliations:result.reconciliations.map((row,i)=>({...row,reconciliationStatus:["已对清","未对清","未对账"][i],customerBookAmount:i===2?null:row.customerBookAmount}))};
+        }
+        await route.fulfill({json:result});
+      });
+      const page=await context.newPage(); await page.goto(`http://localhost:${port}`);
+      await page.waitForSelector(".q1-actions:not([aria-busy])");
+      const text=await page.locator(".q1-actions").innerText();
+      assert.ok(text.includes("2026 Q2")); assert.ok(!text.includes("26年1季度"));
+      const nav=page.locator(width<=760?".mobile-bottom-nav":".side-nav nav");
+      await nav.getByRole("button",{name:"本季度对账详细情况",exact:true}).click();
+      const list=page.locator(width<=760?".mobile-reconciliation-list":".local-table");
+      await list.locator(".status-badge").first().waitFor();
+      assert.deepEqual(await list.locator(".status-badge").allTextContents(),["对清","未对清","未对账"]);
+      assert.equal(await list.locator(".status-badge.is-cleared").count(),1);
+      assert.equal(await list.locator(".status-badge.is-uncleared").count(),1);
+      assert.equal(await list.locator(".status-badge.is-unreconciled").count(),1);
+      if(process.env.FOUR_BUSINESS_EVIDENCE_DIR) await page.screenshot({path:path.join(process.env.FOUR_BUSINESS_EVIDENCE_DIR,`detail-${width}.png`)});
+      await list.getByRole("button",{name:"填写",exact:true}).first().click();
+      await page.locator(".difference-summary-row button").first().click();
+      await page.getByPlaceholder("填写发票号码",{exact:true}).first().fill("DUPLICATE-TEST");
+      await page.getByPlaceholder("填写发票号码",{exact:true}).first().blur();
+      await page.waitForFunction(()=>document.querySelector('.difference-detail-drawer input[type="number"]')?.value==="150.00");
+      assert.equal(await page.locator('.difference-detail-drawer input[type="date"]').first().inputValue(),"2026-04-01");
+      await page.getByText("往来明细核验：正确",{exact:true}).waitFor();
+      if(process.env.FOUR_BUSINESS_EVIDENCE_DIR) await page.screenshot({path:path.join(process.env.FOUR_BUSINESS_EVIDENCE_DIR,`invoice-${width}.png`)});
+      await context.close();
+    }
+  } finally {
+    await browser?.close();
+    if(server && process.platform==="win32"){
+      const child=spawn("taskkill",["/PID",String(server.pid),"/T","/F"],{stdio:"ignore"});
+      await once(child,"exit");
+    } else server?.kill();
+  }
+});

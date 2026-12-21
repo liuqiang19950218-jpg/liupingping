@@ -36,6 +36,10 @@ jobs:
         env:
           V3_ACCOUNT_INIT_TEST_DATABASE_URL: postgresql://postgres:test-only-password@127.0.0.1:5432/v3_account_init_ci_test
         run: node --test tests/account-initialization-pg16.integration.test.mjs
+      - name: PG16 quarterly business regressions
+        env:
+          V3_BUSINESS_READ_TEST_DATABASE_URL: postgresql://postgres:test-only-password@127.0.0.1:5432/v3_account_init_ci_test
+        run: node --test tests/four-business-read-pg16.test.mjs
   regression:
     name: ${{ matrix.platform }}
     strategy:

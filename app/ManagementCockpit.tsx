@@ -142,7 +142,7 @@ export function ManagementCockpit({ activeTab, onTabChange, isAdmin, ownRegions 
     };
   }), [dashboard.rows, dashboard.differencesByReconciliation, dashboard.followupsByReconciliation]);
   const [f, setF] = useState<Filters>({
-      quarter: "2026 Q2",
+      quarter: dashboard.quarter?.code ?? "",
       region: "全部",
       accountSet: "全部",
       owner: "全部",
@@ -654,7 +654,7 @@ export function ManagementCockpit({ activeTab, onTabChange, isAdmin, ownRegions 
           </div>
         </article>
       </section>
-      {f.quarter === "2026 Q1" && (
+      {f.quarter === "2026-Q1" && (
         <section className="q1-cockpit-extra">
           <b>2026 Q1 专项信息</b>
           <span>

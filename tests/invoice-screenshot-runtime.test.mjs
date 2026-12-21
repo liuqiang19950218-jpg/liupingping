@@ -53,7 +53,10 @@ test("batch resolve uses the active ledger scope and performs no write", () => {
   const route = readFileSync("app/api/quarter/[code]/ledger/resolve/route.ts", "utf8");
   const page = readFileSync("app/QuarterlyReconciliation.tsx", "utf8");
   assert.match(ledger, /export async function resolveLedgerInvoices/);
-  assert.match(ledger, /invoice_no_normalized = ANY/);
+  assert.match(ledger, /= ANY\(\$1::text\[\]\)/);
+  assert.match(ledger, /sum\(invoice_amount\)/);
+  assert.match(ledger, /min\(invoice_date\)/);
+  assert.match(ledger, /readInvoiceTotals\(client, quarterId, normalized\)/);
   assert.match(ledger, /HISTORICAL_BASE/);
   const resolver = ledger.slice(ledger.indexOf("export async function resolveLedgerInvoices"), ledger.indexOf("// Current-year quarter import"));
   assert.doesNotMatch(resolver, /\bINSERT\b|\bUPDATE\b|\bDELETE\b/);

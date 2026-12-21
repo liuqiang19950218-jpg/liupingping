@@ -1,3 +1,4 @@
+import { settlementStatusSql } from "./settlement-status-sql";
 // PostgreSQL runtime read data layer (recon schema).
 // Phase 2A: READ ONLY. No INSERT/UPDATE/DELETE.
 // Amounts are returned as strings (numeric::text) so JS numbers never corrupt precision.
@@ -238,7 +239,7 @@ export async function getReconciliations(code: string, scope: RegionScope = { ki
               r.company_receivable::text,
               r.customer_book_amount::text,
               r.reconciliation_difference::text,
-              r.reconciliation_status,
+              ${settlementStatusSql} AS reconciliation_status,
               r.bad_debt_amount::text,
               r.bad_debt_reason,
               r.adjustment_amount::text,
