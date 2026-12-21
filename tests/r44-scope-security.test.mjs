@@ -72,6 +72,7 @@ fixture.query = async (sql, params = []) => {
     if (scope) assert.ok(sql.includes("s.region_raw = ANY($2::text[])"));
     return reply(rows.map(row => ({ id: `spd-${row.id}`, region_raw: row.region, customer_name_raw: row.customer, account_set_raw: row.account_set, source_row_number: 1, spd_confirmation_raw: row.reconciliation_status === "未对账" ? "" : "否", spd_inventory_confirmation_raw: row.reconciliation_status === "已对清" ? "是" : "", reconciliation_id: row.id })));
   }
+  if (sql.trimStart().startsWith("SELECT r.id::text")) return reply(rows);
   if (sql.includes("FROM recon.material_status m")) return reply(rows.map(row => ({ id: `material-${row.id}`, reconciliation_id: row.id, material_type: "对账函", raw_value: row.id.endsWith("-0") ? "已盖章" : "已回函", provided: true })));
   if (sql.includes("FROM recon.difference_items d")) return reply(rows.map(row => ({ id: `difference-${row.id}`, reconciliation_id: row.id, quarter_code: row.quarter_code, category: "transit", invoice_no: `秘密发票[${row.id}]`, invoice_date: "2026-04-01", difference_amount: "10", attachment_keys: [`秘密附件[${row.id}]`] })));
   if (sql.includes("FROM recon.followup_items f")) return reply([]);
@@ -296,7 +297,7 @@ test("R4.4.1 lists: UI drill policy and real detail GET guards agree for all 14 
   }
 });
 
-test("R4.4.1 export: original five-column CSV escaping, amount, order, BOM and filename remain unchanged", async () => {
+test("R4.4.1 export: five-column CSV preserves values and uses the selected quarter filename", async () => {
   const { runInNewContext } = await import("node:vm");
   const source = readFileSync(new URL("../app/Q1ActionPanel.tsx", import.meta.url), "utf8");
   const fn = source.slice(source.indexOf("function exportList("), source.indexOf("export function Q1ActionPanel"));
@@ -304,11 +305,11 @@ test("R4.4.1 export: original five-column CSV escaping, amount, order, BOM and f
   let blob, filename, clicked = false, revoked = false;
   const link = { click() { clicked = true; filename = this.download; } };
   const items = [{ id: "1", region: "苏州", customer: '客户"甲', companyReceivable: "123.45", cause: "原因,甲", action: "下一步" }, { id: "2", region: "南京", customer: "乙", companyReceivable: "0", cause: "—", action: "待填写" }];
-  runInNewContext(compiled + "\nexportList(items);", { items, Blob, URL: { createObjectURL(value) { blob = value; return "blob:fixture"; }, revokeObjectURL() { revoked = true; } }, document: { createElement() { return link; } } });
+  runInNewContext(compiled + "\nexportList(items, '2026 Q2');", { items, Blob, URL: { createObjectURL(value) { blob = value; return "blob:fixture"; }, revokeObjectURL() { revoked = true; } }, document: { createElement() { return link; } } });
   const bytes = new Uint8Array(await blob.arrayBuffer());
   assert.deepEqual([...bytes.slice(0, 3)], [239, 187, 191]);
   assert.equal(await blob.text(), '"区域","客户","公司应收金额","核心原因","下一步动作"\n"苏州","客户""甲","123.45","原因,甲","下一步"\n"南京","乙","0","—","待填写"');
-  assert.equal(filename, "2026Q1-未对清客户重点行动清单.csv");
+  assert.equal(filename, "2026 Q2-未对清客户重点行动清单.csv");
   assert.ok(clicked && revoked);
 });
 
@@ -328,6 +329,8 @@ test("R4.4.1 rendered panels: all accounts see every customer, original columns 
     const props = { isAdmin: auth.accountType === "ADMIN_ACCOUNT", ownRegions: auth.regionScope.regions ?? [] };
     const actionHtml = renderToStaticMarkup(createElement(Q1ActionPanel, props));
     const specialHtml = renderToStaticMarkup(createElement(Q1SpecialPanels, props));
+    assert.ok(!actionHtml.includes("26年1季度"));
+    assert.ok(actionHtml.includes("2026 Q2"));
     assert.ok(actionHtml.includes("全区域共 " + categories.length));
     assert.ok(specialHtml.includes("未对账客户（" + categories.length + "）"));
     for (let i = 0; i < categories.length; i++) {

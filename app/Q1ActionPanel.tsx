@@ -22,7 +22,7 @@ const regionClass: Record<string, string> = {
   泰州: "taizhou",
 };
 
-function exportList(items: ActionItem[]) {
+function exportList(items: ActionItem[], quarterLabel: string) {
   const content = [
     ["区域", "客户", "公司应收金额", "核心原因", "下一步动作"],
     ...items.map((item) => [
@@ -42,7 +42,7 @@ function exportList(items: ActionItem[]) {
   );
   const link = document.createElement("a");
   link.href = url;
-  link.download = "2026Q1-未对清客户重点行动清单.csv";
+  link.download = `${quarterLabel}-未对清客户重点行动清单.csv`;
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -67,14 +67,14 @@ export function Q1ActionPanel({ isAdmin, ownRegions }: { isAdmin: boolean; ownRe
           <p>{quarter?.label ?? "当前季度"} 专项跟进</p>
           <h2>未对清客户重点行动清单</h2>
           <span>
-            仅统计“26年1季度是否对清”明确为“未对清”的客户，全区域共 {items.length}{" "}
+            仅统计 {quarter?.label ?? "当前季度"} 是否对清明确为“未对清”的客户，全区域共 {items.length}{" "}
             家；金额口径为公司应收金额。
           </span>
         </div>
         <button
           type="button"
           className="export-button"
-          onClick={() => exportList(items)}
+          onClick={() => exportList(items, quarter?.label ?? "当前季度")}
           disabled={!items.length}
         >
           ↓ 导出清单
@@ -111,7 +111,7 @@ export function Q1ActionPanel({ isAdmin, ownRegions }: { isAdmin: boolean; ownRe
             ) : (
               <tr>
                 <td colSpan={5}>
-                  暂无“26年1季度是否对清”为“未对清”的客户数据。
+                  暂无 {quarter?.label ?? "当前季度"} 是否对清为“未对清”的客户数据。
                 </td>
               </tr>
             )}
@@ -126,7 +126,7 @@ export function Q1ActionPanel({ isAdmin, ownRegions }: { isAdmin: boolean; ownRe
             <div className="mobile-action-summary"><strong>{canDrillCustomerList(isAdmin, ownRegions, item.region) ? <button type="button" className="dashboard-customer-link" onClick={() => openCustomer(item)}>{item.customer}</button> : item.customer}</strong><span>{item.region}</span><b>{item.companyReceivable}</b><button type="button" aria-expanded={expanded} onClick={() => setExpandedCustomer(expanded ? null : key)}>{expanded ? "收起详情⌃" : "展开详情⌄"}</button></div>
             {expanded ? <div className="mobile-action-details"><div className="mobile-action-detail-item"><b className="mobile-action-detail-label">核心原因</b><span className="mobile-action-detail-value">{item.cause}</span></div><div className="mobile-action-detail-item"><b className="mobile-action-detail-label">下一步动作</b><span className="mobile-action-detail-value">{item.action}</span></div></div> : null}
           </article>;
-        }) : <p className="mobile-action-empty">暂无“26年1季度是否对清”为“未对清”的客户数据。</p>}
+        }) : <p className="mobile-action-empty">暂无 {quarter?.label ?? "当前季度"} 是否对清为“未对清”的客户数据。</p>}
       </div>
     </section>
   );

@@ -240,8 +240,8 @@ const apiSheet = (quarter: string, reconciliations: Reconciliation[], material: 
       row.sourceSequence ?? "", row.accountSet ?? "", row.region ?? "", row.ownerName ?? "", row.customer ?? "",
     row.companyReceivable ?? "", row.customerBookAmount ?? "", row.reconciliationDifference ?? "",
     summary.amounts.transit || "", summary.amounts.returned || "", summary.amounts.lost || "", summary.amounts.instrument || "", summary.amounts.otherInvoice + summary.amounts.other || "", summary.note, row.badDebtAmount ?? "", row.adjustmentAmount ?? "",
-    // The server owns this nullable status. Do not manufacture "未对账" for NULL.
-    row.reconciliationStatus ?? "", row.solution ?? "", row.solutionDate ?? "",
+    // Use the server status with the original detail-page label.
+    (row.reconciliationStatus === "已对清" ? T.clear : row.reconciliationStatus) ?? "", row.solution ?? "", row.solutionDate ?? "",
     ...MATERIAL_HEADERS.map((header) => byType.get(header) ?? ""),
   ];
   }),

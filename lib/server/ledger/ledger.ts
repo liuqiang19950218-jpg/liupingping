@@ -11,7 +11,7 @@
 // Verification scope for quarter Q:
 //   active HISTORICAL_BASE  UNION  active CURRENT_YEAR_QUARTER of Q
 //   (NOT earlier quarters — Q2 is already the 1-6月 cumulative file).
-//   Logical dedupe by canonical key; overlap between datasets is not an error.
+//   Canonical overlap is deduplicated, then amounts are summed per invoice number.
 //
 // Server-authoritative: the client never decides matched. It submits
 // invoiceNo/invoiceDate/amount; the server queries PG and decides.
@@ -160,6 +160,31 @@ export function normalizeVerifyProbe(input: {
   return { invoiceNo, date8, amountCents, isoDate };
 }
 
+// Share the same read-only aggregate between automatic fill and save-time verification.
+// Canonical overlap across historical/current snapshots is counted once, as before.
+// The confirmed rule chooses the earliest date when original row order is unavailable.
+async function readInvoiceTotals(client: SqlClient, quarterId: string, invoices: string[], probe?: VerifyProbe) {
+  return client.query(
+    `WITH scoped AS (
+       SELECT DISTINCT ON (e.invoice_no_normalized, e.invoice_date, e.invoice_amount)
+         e.invoice_no_normalized, e.invoice_date, e.invoice_amount, d.dataset_type, d.id AS dataset_id
+       FROM recon.ledger_verification_entries e
+       JOIN recon.ledger_datasets d ON d.id = e.dataset_id
+       WHERE e.invoice_no_normalized ${probe ? '= $1' : '= ANY($1::text[])'} AND d.is_active = true
+         AND (d.dataset_type = 'HISTORICAL_BASE'
+           OR (d.dataset_type = 'CURRENT_YEAR_QUARTER' AND d.quarter_id = ${probe ? '$4' : '$2'}))
+       ORDER BY e.invoice_no_normalized, e.invoice_date, e.invoice_amount, d.dataset_type, d.id
+     )
+     SELECT invoice_no_normalized, min(invoice_date)::text AS invoice_date,
+       sum(invoice_amount)::text AS invoice_amount, count(*)::int AS match_count,
+       (array_agg(dataset_type ORDER BY invoice_date, dataset_type, dataset_id))[1] AS dataset_type,
+       (array_agg(dataset_id ORDER BY invoice_date, dataset_type, dataset_id))[1] AS dataset_id
+     FROM scoped GROUP BY invoice_no_normalized
+     ${probe ? 'HAVING min(invoice_date) = $2::date AND sum(invoice_amount) = $3::numeric' : ''}`,
+    probe ? [probe.invoiceNo, probe.isoDate, probe.amountCents, quarterId] : [invoices, quarterId],
+  );
+}
+
 // Server-authoritative verification of one invoice probe for quarter code Q.
 export async function verifyLedgerInvoice(
   client: SqlClient,
@@ -174,24 +199,7 @@ export async function verifyLedgerInvoice(
   const quarterId = await getQuarterIdByCode(client, quarterCode);
   if (!quarterId) throw notFound(`季度 ${quarterCode} 不存在`);
 
-  // Scope = active HISTORICAL_BASE UNION active CURRENT_YEAR_QUARTER of Q.
-  // Single index-seek query; never a scan of the 320k+ rows.
-  const res = await client.query(
-    `SELECT e.invoice_no_normalized, e.invoice_date::text, e.invoice_amount::text,
-            d.dataset_type, d.id AS dataset_id
-     FROM recon.ledger_verification_entries e
-     JOIN recon.ledger_datasets d ON d.id = e.dataset_id
-     WHERE e.invoice_no_normalized = $1
-       AND e.invoice_date = $2
-       AND e.invoice_amount = $3
-       AND d.is_active = true
-       AND (
-         d.dataset_type = 'HISTORICAL_BASE'
-         OR (d.dataset_type = 'CURRENT_YEAR_QUARTER' AND d.quarter_id = $4)
-       )
-     LIMIT 2`,
-    [probe.invoiceNo, probe.isoDate, probe.amountCents, quarterId],
-  );
+  const res = await readInvoiceTotals(client, quarterId, [probe.invoiceNo], probe);
 
   const row = res.rows[0];
   if (!row) {
@@ -214,7 +222,7 @@ export async function verifyLedgerInvoice(
     invoiceNo: probe.invoiceNo,
     invoiceDate: probe.isoDate,
     invoiceAmount: probe.amountCents,
-    matchCount: res.rowCount ?? 1,
+    matchCount: Number(row.match_count ?? 1),
   };
 }
 
@@ -233,35 +241,16 @@ export async function resolveLedgerInvoices(
   if (!normalized.length) return [];
   const quarterId = await getQuarterIdByCode(client, quarterCode);
   if (!quarterId) throw notFound(`季度 ${quarterCode} 不存在`);
-  const res = await client.query(
-    `SELECT e.invoice_no_normalized, e.invoice_date::text AS invoice_date,
-            e.invoice_amount::text AS invoice_amount
-       FROM recon.ledger_verification_entries e
-       JOIN recon.ledger_datasets d ON d.id = e.dataset_id
-      WHERE e.invoice_no_normalized = ANY($1::text[])
-        AND d.is_active = true
-        AND (d.dataset_type = 'HISTORICAL_BASE'
-          OR (d.dataset_type = 'CURRENT_YEAR_QUARTER' AND d.quarter_id = $2))
-      ORDER BY e.invoice_no_normalized, e.invoice_date, e.invoice_amount`,
-    [normalized, quarterId],
-  );
-  const byInvoice = new Map<string, { dates: Set<string>; amounts: Set<string> }>();
-  for (const row of res.rows) {
-    const invoice = String(row.invoice_no_normalized);
-    const current = byInvoice.get(invoice) ?? { dates: new Set<string>(), amounts: new Set<string>() };
-    current.dates.add(String(row.invoice_date));
-    current.amounts.add(String(row.invoice_amount));
-    byInvoice.set(invoice, current);
-  }
+  const res = await readInvoiceTotals(client, quarterId, normalized);
+  const byInvoice = new Map(res.rows.map((row) => [String(row.invoice_no_normalized), row]));
   return normalized.map((invoiceNumber) => {
-    const current = byInvoice.get(invoiceNumber);
-    if (!current) return { invoiceNumber, status: "not_found" as const, invoiceDate: null, invoiceAmount: null, candidateDates: [] };
-    const dates = [...current.dates].sort();
-    const amounts = [...current.amounts].sort();
-    // The previous client-side lookup only auto-filled where one amount was
-    // authoritative. Preserve that rule; never guess among multiple amounts.
-    if (amounts.length !== 1) return { invoiceNumber, status: "ambiguous" as const, invoiceDate: null, invoiceAmount: null, candidateDates: dates };
-    return { invoiceNumber, status: dates.length === 1 ? "resolved" as const : "ambiguous" as const, invoiceDate: dates.length === 1 ? dates[0] : null, invoiceAmount: amounts[0], candidateDates: dates };
+    const row = byInvoice.get(invoiceNumber);
+    if (!row) return { invoiceNumber, status: "not_found" as const, invoiceDate: null, invoiceAmount: null, candidateDates: [] };
+    return {
+      invoiceNumber, status: "resolved" as const,
+      invoiceDate: String(row.invoice_date), invoiceAmount: String(row.invoice_amount),
+      candidateDates: [String(row.invoice_date)],
+    };
   });
 }
 
