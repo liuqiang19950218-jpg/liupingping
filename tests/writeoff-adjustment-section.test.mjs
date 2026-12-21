@@ -38,7 +38,7 @@ test("detail form excludes followup controls", () => {
   assert.doesNotMatch(page, /新增跟进/);
 });
 test("no-op save skips the reconciliation patch and never mutates followups", () => {
-  assert.match(page, /if \(Object\.keys\(reconciliationPatch\)\.length\) await reconciliationApi\.patch/);
+  assert.match(page, /if \(!categoryToSave && Object\.keys\(reconciliationPatch\)\.length\) await reconciliationApi\.patch/);
   assert.doesNotMatch(page, /planFollowupSave/);
   assert.doesNotMatch(page, /createFollowup\(activeQuarter, reconciliationId/);
   assert.doesNotMatch(page, /updateFollowup\(activeQuarter, reconciliationId/);

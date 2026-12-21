@@ -676,6 +676,7 @@ export function QuarterlyReconciliation({
   const [apiIds, setApiIds] = useState<string[]>([]);
   const [apiDifferenceItems, setApiDifferenceItems] = useState<Record<string, DifferenceItem[]>>({});
   const [saving, setSaving] = useState(false);
+  const [savingDifferenceType, setSavingDifferenceType] = useState<DifferenceType | null>(null);
   const mutationSequence = useRef<Map<string, number>>(new Map());
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [importingQuarter, setImportingQuarter] = useState(false);
@@ -1504,7 +1505,7 @@ export function QuarterlyReconciliation({
       event.target.value = "";
     }
   }
-  async function commit() {
+  async function commit(categoryToSave?: DifferenceType) {
     if (!sheet || active === null) return;
     const reconciliationId = apiIds[active];
       if (!reconciliationId || !activeQuarter) return;
@@ -1515,9 +1516,10 @@ export function QuarterlyReconciliation({
       const uploadedAttachmentKeys: string[] = [];
       let savedOtherEntries = form.other;
       setSaving(true);
+      setSavingDifferenceType(categoryToSave ?? null);
       setMessage("正在上传图片…");
       try {
-        savedOtherEntries = await Promise.all(form.other.map(async (entry) => {
+        savedOtherEntries = await Promise.all((!categoryToSave || categoryToSave === "other" ? form.other : []).map(async (entry) => {
           if (!entry.pendingImage) return entry.removeImage ? { ...entry, image: "", removeImage: false } : entry;
           const uploaded = await differenceAttachmentApi.upload(entry.pendingImage, reconciliationId);
           uploadedAttachmentKeys.push(uploaded.key);
@@ -1526,10 +1528,10 @@ export function QuarterlyReconciliation({
       } catch (error) {
         await Promise.allSettled(uploadedAttachmentKeys.map((key) => differenceAttachmentApi.remove(key)));
         setSaveError(error instanceof Error ? `保存失败：${error.message}` : "保存失败：图片上传失败，请重试。");
-        if (mutationSequence.current.get(mutationKey) === sequence) setSaving(false);
+        if (mutationSequence.current.get(mutationKey) === sequence) { setSaving(false); setSavingDifferenceType(null); }
         return;
       }
-      const desired = (FORM_DIFFERENCE_CATEGORIES as DifferenceType[]).flatMap((category) => {
+      const desired = (categoryToSave ? [categoryToSave] : FORM_DIFFERENCE_CATEGORIES as DifferenceType[]).flatMap((category) => {
         const entries = category === 'other' ? savedOtherEntries : form[category] as InvoiceEntry[];
         return entries.filter((entry) => category === 'other'
           ? num(entry.amount) !== 0 || entry.note.trim() || Boolean((entry as OtherEntry).image || (entry as OtherEntry).pendingImage)
@@ -1553,8 +1555,12 @@ export function QuarterlyReconciliation({
           ...(nullableText(form.resolutionSolution) !== nullableText(original?.resolutionSolution ?? "") ? { solution: nullableText(form.resolutionSolution) } : {}),
           ...(nullableText(form.resolutionTime) !== nullableText(original?.resolutionTime ?? "") ? { solutionDate: nullableText(form.resolutionTime) } : {}),
         };
-        if (Object.keys(reconciliationPatch).length) await reconciliationApi.patch(activeQuarter, reconciliationId, reconciliationPatch);
-        const differenceMutations = planDifferenceItemMutations(apiDifferenceItems[reconciliationId] ?? [], desired);
+        if (!categoryToSave && Object.keys(reconciliationPatch).length) await reconciliationApi.patch(activeQuarter, reconciliationId, reconciliationPatch);
+        // Scope both sides of the existing mutation planner so saving one type
+        // cannot delete or update any of the other five types.
+        const currentItems = (apiDifferenceItems[reconciliationId] ?? []).filter((item) =>
+          !categoryToSave || item.category === toApiDifferenceCategory(categoryToSave));
+        const differenceMutations = planDifferenceItemMutations(currentItems, desired);
         for (const item of differenceMutations.patch) await reconciliationApi.patchDifferenceItem(activeQuarter, reconciliationId, item.id, item.body);
         for (const item of differenceMutations.delete) await reconciliationApi.deleteDifferenceItem(activeQuarter, reconciliationId, item);
         for (const item of differenceMutations.create) await reconciliationApi.createDifferenceItem(activeQuarter, reconciliationId, item);
@@ -1581,13 +1587,20 @@ export function QuarterlyReconciliation({
           setApiDifferenceItems((currentItems) => ({ ...currentItems, [reconciliationId]: items }));
           setMessage("已保存到 PostgreSQL。显示内容已按服务端确认结果刷新。");
           setSaveError("");
-          setActive(null);
+          if (categoryToSave) {
+            setForm((current) => ({
+              ...current,
+              [categoryToSave]: formFromDifferenceItems(current, items)[categoryToSave],
+            }));
+          } else {
+            setActive(null);
+          }
         }
       } catch (error) {
         await Promise.allSettled(uploadedAttachmentKeys.map((key) => differenceAttachmentApi.remove(key)));
         if (mutationSequence.current.get(mutationKey) === sequence) setSaveError(error instanceof Error ? `保存失败：${error.message}。未使用本地数据回退。` : "保存失败；未使用本地数据回退。");
       } finally {
-        if (mutationSequence.current.get(mutationKey) === sequence) setSaving(false);
+        if (mutationSequence.current.get(mutationKey) === sequence) { setSaving(false); setSavingDifferenceType(null); }
       }
     return;
   }
@@ -2235,7 +2248,7 @@ export function QuarterlyReconciliation({
                 />
                 <button
                   className="save-button top-save-button"
-                  onClick={commit}
+                  onClick={() => void commit()}
                   disabled={saving}
                 >
                   {saving ? "保存中…" : T.save}
@@ -2318,6 +2331,9 @@ export function QuarterlyReconciliation({
               onClose={() => setActiveDifferenceType(null)}
               onPreview={setPreviewImage}
               quarter={activeQuarter}
+              saving={saving}
+              savingCurrentType={savingDifferenceType === activeDifferenceType}
+              onSave={() => void commit(activeDifferenceType)}
             />
           )}
         </div>
@@ -2509,7 +2525,7 @@ export function QuarterlyReconciliation({
                 onChange={(value) => setForm({ ...form, adjustment: value })}
               />
             </div>
-            <button className="save-button" onClick={commit}>
+            <button className="save-button" onClick={() => void commit()}>
               {T.save}
             </button>
           </section>
@@ -2615,6 +2631,9 @@ function DifferenceDetailDrawer({
   onClose,
   onPreview,
   quarter,
+  saving,
+  savingCurrentType,
+  onSave,
 }: {
   type: DifferenceType;
   form: DetailForm;
@@ -2622,6 +2641,9 @@ function DifferenceDetailDrawer({
   onClose: () => void;
   onPreview: (image: string) => void;
   quarter: string;
+  saving: boolean;
+  savingCurrentType: boolean;
+  onSave: () => void;
 }) {
   const meta = DIFFERENCE_SUMMARIES.find((item) => item.type === type)!;
   const entries = entriesFor(form, type);
@@ -2776,13 +2798,14 @@ function DifferenceDetailDrawer({
     return status === "matched" ? { label: "往来明细核验：正确", kind: "correct" } : status === "not_found" ? { label: "往来明细未找到此发票", kind: "error" } : status === "error" ? { label: "核验失败，请检查权限或网络后重试", kind: "error" } : { label: "正在核验", kind: "pending" };
   };
   return (
-    <aside className="difference-detail-drawer" role="dialog" aria-modal="true" aria-label={`填写${meta.label}差额明细`}>
+    <aside className="difference-detail-drawer" role="dialog" aria-modal="true" aria-label={`填写${meta.label}差额明细`} inert={savingCurrentType || undefined}>
       <header>
         <div>
           <p>填写差额明细</p>
           <h2>{meta.label}差额明细</h2>
           <span>{meaningfulEntries.length} 笔　金额小计：<b>{money(subtotal)}</b></span>
         </div>
+        <button type="button" className="pc-difference-save" style={{ display: "none" }} disabled={saving} onClick={onSave}>{saving ? "保存中…" : "保存"}</button>
         <button type="button" aria-label="关闭差额明细" onClick={onClose}>×</button>
       </header>
       <div className="drawer-tools">

@@ -73,3 +73,60 @@
   body .app-shell .work-content .uf-table-wrap .uf-actions { white-space: nowrap !important; padding: 8px !important; }
   body .app-shell .work-content .uf-table-wrap .uf-actions button { display: inline-flex !important; align-items: center; justify-content: center; box-sizing: border-box; width: auto !important; min-width: 66px !important; height: 32px !important; padding: 0 8px !important; margin: 0 3px 0 0 !important; font-size: 12px !important; line-height: 18px !important; white-space: nowrap !important; flex-shrink: 0; }
 }
+
+/* Six desktop refinements. Keep the mobile cascade unchanged. */
+@media (min-width: 761px) {
+  .app-shell .work-content:has(.current-year-linked-summary, .cockpit-filter, .pd-page) .global-quarter-filter {
+    box-sizing: border-box !important;
+    align-items: center !important;
+    min-height: 58px !important;
+    margin: 0 0 16px !important;
+    padding: 12px 16px !important;
+    border: 1px solid #dbe5ef !important;
+    border-radius: 10px !important;
+    background: #fff !important;
+  }
+  body .app-shell .work-area .work-content :is(.collection-overview-table, .mobile-unaccounted-panel table, .pd-owner-card table) > tbody > tr:nth-child(n) > :is(td, th) {
+    background: #fff !important;
+  }
+  body .app-shell .work-area .work-content :is(.collection-overview-table, .mobile-unaccounted-panel table, .pd-owner-card table) > thead > tr > th {
+    height: 48px !important;
+    padding: 10px 12px !important;
+    background: #eaf2f9 !important;
+    color: #173b5c !important;
+    border-left: 0 !important;
+    border-right: 1px solid #d6e4f1 !important;
+    border-bottom: 1px solid #d4e3f1 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+  }
+  body .app-shell .work-content .detail-table-tool .local-table th .column-filter-icon[aria-label^="筛选"] {
+    display: grid !important;
+    place-items: center !important;
+    width: 17px !important;
+    min-width: 17px !important;
+    height: 17px !important;
+    font-size: 0 !important;
+    line-height: 1 !important;
+  }
+  body .app-shell .work-content .detail-table-tool .local-table th .column-filter-icon[aria-label^="筛选"]::after { content: "⌕"; font: 700 12px/1 "Microsoft YaHei", Arial, sans-serif; }
+  body .app-shell.reconciliation-page .column-filter :is(b, button) { color: #294158 !important; }
+  body .reconciliation-page .difference-detail-drawer header > .pc-difference-save {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: auto;
+    min-width: 64px;
+    height: 34px;
+    margin: 0 0 0 auto;
+    padding: 0 12px;
+    border: 1px solid #c7d9eb !important;
+    background: #eaf2f9 !important;
+    color: #173b5c !important;
+    font-size: 13px;
+  }
+  .pc-difference-save:disabled { cursor: wait; opacity: .65; }
+}
