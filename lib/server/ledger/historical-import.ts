@@ -27,7 +27,7 @@ import { withAdminTransaction } from "../auth/write-policy";
 //   (a failed V3 must leave V2 active). CURRENT_YEAR_QUARTER datasets are
 //   NEVER touched.
 import { createHash } from "node:crypto";
-import { parseLedgerSourceFile, type LedgerSourceFile } from "./ledger";
+import { parseLedgerSourceFile, sourceRowProvenance, type LedgerSourceFile } from "./ledger";
 import { canonicalDateToIso } from "./normalize";
 
 import { invalidInput, conflict } from "../recon/errors";
@@ -63,6 +63,7 @@ export async function replaceHistoricalLedger(auth: AuthContext,
     date8: string;
     amountCents: string;
     sourceFile: string;
+    identity: Record<string, unknown>;
   }[] = [];
   let qualifiedTotal = 0;
 
@@ -85,6 +86,7 @@ export async function replaceHistoricalLedger(auth: AuthContext,
         date8: row.date8,
         amountCents: row.amountCents,
         sourceFile: name,
+        identity: sourceRowProvenance(file, row.sourceIndex),
       });
     }
   }
@@ -162,7 +164,7 @@ export async function replaceHistoricalLedger(auth: AuthContext,
           row.date8,
           iso,
           row.amountCents,
-          JSON.stringify({ sourceFile: row.sourceFile, sourceOrdinal: row.sourceOrdinal }),
+          JSON.stringify({ sourceFile: row.sourceFile, sourceOrdinal: row.sourceOrdinal, ...row.identity }),
         );
       }
       await client.query(

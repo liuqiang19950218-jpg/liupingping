@@ -1,4 +1,5 @@
 import vinext from "vinext";
+import { buildLedgerProvenanceBundle } from "./scripts/ledger-provenance.mjs";
 import { defineConfig } from "vite";
 import hostingConfig from "./.openai/hosting.json";
 import { sites } from "./build/sites-vite-plugin";
@@ -39,6 +40,7 @@ export default defineConfig(async () => {
     // Generated from ordinary presentation assets; private ledger originals
     // never enter Vite's public copy path (including development serving).
     publicDir: ".cache/public-assets",
+    define: { __V3_LEDGER_LEGACY_PROVENANCE__: JSON.stringify(buildLedgerProvenanceBundle()) },
     server: {
       // Explicitly bind the development runtime on all interfaces so the
       // application can also be reached through a container / Kubernetes port.

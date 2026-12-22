@@ -39,6 +39,9 @@ export async function POST(request: Request) {
         sourceFileName: item.sourceFileName,
         headers: item.headers.map(String),
         rows: item.rows as unknown[][],
+        sourceFileSha256: item.sourceFileSha256 as string | undefined,
+        sourceSheet: item.sourceSheet as string | undefined,
+        sourceRowNumbers: item.sourceRowNumbers as number[] | undefined,
       };
     });
     const result = await replaceHistoricalLedger(await requireAdmin(request), files);
