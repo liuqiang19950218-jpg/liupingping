@@ -167,7 +167,7 @@ async function readInvoiceTotals(client: SqlClient, quarterId: string, invoices:
   return client.query(
     `WITH scoped AS (
        SELECT e.invoice_no_normalized, e.invoice_date, e.invoice_amount,
-         d.dataset_type, d.id AS dataset_id, d.imported_at,
+         d.dataset_type, d.id AS dataset_id,
          CASE WHEN e.source_payload->>'sourceOrdinal' ~ '^[0-9]+$'
            THEN (e.source_payload->>'sourceOrdinal')::bigint END AS source_ordinal
        FROM recon.ledger_verification_entries e
@@ -175,18 +175,24 @@ async function readInvoiceTotals(client: SqlClient, quarterId: string, invoices:
        WHERE e.invoice_no_normalized ${probe ? '= $1' : '= ANY($1::text[])'} AND d.is_active = true
          AND (d.dataset_type = 'HISTORICAL_BASE'
            OR (d.dataset_type = 'CURRENT_YEAR_QUARTER' AND d.quarter_id = ${probe ? '$4' : '$2'}))
+     ), source_heads AS (
+       SELECT invoice_no_normalized, dataset_id,
+         bool_and(source_ordinal IS NOT NULL) AND count(DISTINCT source_ordinal)=count(*) AS ordered,
+         (array_agg(invoice_date ORDER BY source_ordinal)
+           FILTER (WHERE invoice_date IS NOT NULL))[1] AS source_first_date
+       FROM scoped GROUP BY invoice_no_normalized,dataset_id
      ), totals AS (
-       SELECT invoice_no_normalized,
+       SELECT s.invoice_no_normalized,
          CASE WHEN count(DISTINCT invoice_date) = 1 THEN min(invoice_date)
-           WHEN bool_and(source_ordinal IS NOT NULL) THEN
-             (array_agg(invoice_date ORDER BY imported_at, dataset_id, source_ordinal)
-               FILTER (WHERE invoice_date IS NOT NULL))[1] END AS first_date,
+           WHEN bool_and(h.ordered) AND count(DISTINCT h.source_first_date)=1
+             THEN min(h.source_first_date) END AS first_date,
          array_agg(DISTINCT invoice_date::text ORDER BY invoice_date::text)
            FILTER (WHERE invoice_date IS NOT NULL) AS candidate_dates,
          sum(invoice_amount)::text AS invoice_amount, count(*)::int AS match_count,
-         (array_agg(dataset_type ORDER BY imported_at, dataset_id, source_ordinal))[1] AS dataset_type,
-         (array_agg(dataset_id ORDER BY imported_at, dataset_id, source_ordinal))[1] AS dataset_id
-       FROM scoped GROUP BY invoice_no_normalized
+         (array_agg(dataset_type ORDER BY s.dataset_id, source_ordinal))[1] AS dataset_type,
+         (array_agg(s.dataset_id ORDER BY s.dataset_id, source_ordinal))[1] AS dataset_id
+       FROM scoped s JOIN source_heads h USING(invoice_no_normalized,dataset_id)
+       GROUP BY s.invoice_no_normalized
      )
      SELECT *, first_date::text AS invoice_date FROM totals
      ${probe ? 'WHERE first_date = $2::date AND invoice_amount::numeric = $3::numeric' : ''}`,
