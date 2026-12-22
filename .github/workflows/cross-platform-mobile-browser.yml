@@ -40,6 +40,23 @@ jobs:
         env:
           V3_BUSINESS_READ_TEST_DATABASE_URL: postgresql://postgres:test-only-password@127.0.0.1:5432/v3_account_init_ci_test
         run: node --test tests/four-business-read-pg16.test.mjs
+      - name: Install PG16 browser acceptance runtime
+        run: npx playwright install --with-deps chromium
+      - name: Build with synthetic private source provenance
+        env:
+          V3_LEGACY_LEDGER_KEYS: tests/fixtures/ledger-source-keys.fixture.json
+          V3_LEGACY_LEDGER_LOOKUP: tests/fixtures/ledger-source-lookup.fixture.json
+        run: npm run build
+      - name: PG16 invoice identity API and PC/mobile acceptance
+        env:
+          V3_INVOICE_IDENTITY_DATABASE_URL: postgresql://postgres:test-only-password@127.0.0.1:5432/v3_account_init_ci_test
+          V3_INVOICE_EVIDENCE_DIR: invoice-identity-evidence
+        run: node --test tests/ledger-identity-pg16-browser.test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pg16-invoice-identity-evidence
+          path: invoice-identity-evidence
   regression:
     name: ${{ matrix.platform }}
     strategy:

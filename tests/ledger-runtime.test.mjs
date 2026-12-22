@@ -129,7 +129,8 @@ test("browser readLedgerSourceFiles sends headers separated from data rows (cont
   const fn = page.slice(page.indexOf("async function readLedgerSourceFiles"), page.indexOf("function importFile"));
   // headers mapped from the detected header row; rows stripped of the header row
   assert.match(fn, /headers: headerRow\.map\(String\)/);
-  assert.match(fn, /rows: rows\.slice\(start\)/);
+  assert.match(fn, /const selectedRows = rows\.slice\(start\)/);
+  assert.match(fn, /rows: selectedRows\.map\(item => item\.row\)/);
   assert.doesNotMatch(fn, /unshift\(headerRow\)/);
   assert.doesNotMatch(fn, /rows\.unshift/);
 });

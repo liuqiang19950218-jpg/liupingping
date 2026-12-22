@@ -71,8 +71,8 @@ test("PG16 missing status uses original balance rule, keeps Q1, isolates regions
       ('partial','transit','',50,null),
       ('partial','transit','deleted',50,now())`);
     await client.query(`
-      CREATE TABLE recon.ledger_datasets(id text, dataset_type text, quarter_id text, is_active boolean, imported_at timestamptz DEFAULT now());
-      CREATE TABLE recon.ledger_verification_entries(dataset_id text, invoice_no_normalized text, invoice_date date, invoice_amount numeric, source_payload jsonb DEFAULT '{}');
+      CREATE TABLE recon.ledger_datasets(id text, dataset_type text, quarter_id text, is_active boolean, source_payload jsonb DEFAULT '{}', imported_at timestamptz DEFAULT now());
+      CREATE TABLE recon.ledger_verification_entries(id bigint GENERATED ALWAYS AS IDENTITY, source_row_key text, dataset_id text, invoice_no_normalized text, invoice_date date, invoice_amount numeric, source_payload jsonb DEFAULT '{}');
       INSERT INTO recon.ledger_datasets(id,dataset_type,quarter_id,is_active) VALUES('h','HISTORICAL_BASE',null,true),('q2','CURRENT_YEAR_QUARTER','q2',true),('q1','CURRENT_YEAR_QUARTER','q1',true),('old','HISTORICAL_BASE',null,false);
       INSERT INTO recon.ledger_verification_entries(dataset_id,invoice_no_normalized,invoice_date,invoice_amount,source_payload) VALUES
         ('h','A','2026-04-02',100,'{"sourceOrdinal":0}'),('h','A','2026-04-01',50,'{"sourceOrdinal":1}'),
@@ -110,10 +110,12 @@ test("PG16 missing status uses original balance rule, keeps Q1, isolates regions
     assert.equal(unknownOrder.invoiceDate,null,"legacy source order cannot be invented");
     assert.equal(Number(unknownOrder.invoiceAmount),300);
     await client.query("INSERT INTO recon.ledger_verification_entries(dataset_id,invoice_no_normalized,invoice_date,invoice_amount,source_payload) VALUES('h','CROSS-ORDER','2026-05-10',100,'{\"sourceOrdinal\":0}'),('q2','CROSS-ORDER','2026-05-01',200,'{\"sourceOrdinal\":0}')");
+    await client.query("UPDATE recon.ledger_verification_entries SET source_payload=source_payload || jsonb_build_object('sourceFileSha256',repeat('a',64),'sourceSheet',dataset_id,'sourceRowNumber',id) WHERE invoice_no_normalized='CROSS-ORDER'");
     const [crossOrder] = await resolveLedgerInvoices(client,"2026-Q2",["CROSS-ORDER"]);
     assert.equal(crossOrder.status,"ambiguous","dataset import time is not original source order");
     assert.equal(Number(crossOrder.invoiceAmount),300);
     await client.query("DELETE FROM recon.ledger_verification_entries WHERE invoice_no_normalized=ANY($1::text[])", [[...cases.map(row=>row.no),"NO-ORDER","CROSS-ORDER"]]);
+    await client.query("UPDATE recon.ledger_verification_entries SET source_payload=source_payload || jsonb_build_object('sourceFileSha256',repeat('a',64),'sourceSheet',dataset_id,'sourceRowNumber',id) WHERE invoice_no_normalized IN ('A','CROSS-ORDER')");
     const resolved = await resolveLedgerInvoices(client, "2026-Q2", ["A","SINGLE","SIGNED","MISSING"]);
     assert.deepEqual(resolved.map(row => [row.status,row.invoiceDate,Number(row.invoiceAmount)]), [
       ["resolved","2026-04-02",250],["resolved","2026-05-01",12.34],

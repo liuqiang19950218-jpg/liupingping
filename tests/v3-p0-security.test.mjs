@@ -52,7 +52,7 @@ test("Worker retires every local-state method without touching D1, regardless of
   assert.equal(await image.text(), "image-ok");
 });
 
-function differenceFixture({ matched = true, category = "returned_invoice", verificationStatus = "matched" } = {}) {
+function differenceFixture({ matched = true, category = "returned_invoice", verificationStatus = "matched", ledger = {} } = {}) {
   const state = { category, invoiceNo: "INV-1", invoiceDate: "2026-01-02", amount: "100.00", verificationStatus, description: "original" };
   const calls = [];
   const rows = (items) => ({ rows: items, rowCount: items.length });
@@ -65,7 +65,7 @@ function differenceFixture({ matched = true, category = "returned_invoice", veri
     if (sql.includes("FROM recon.difference_items d")) return rows([{ id: itemId, reconciliation_id: reconciliationId, invoice_no: state.invoiceNo, invoice_date: state.invoiceDate, category: state.category, difference_amount: state.amount, verification_status: state.verificationStatus, quarter_code: "2026-Q1" }]);
     if (sql.includes("FROM recon.reconciliations r") && sql.includes("r.company_receivable::text")) return rows([{ id: reconciliationId, quarter_id: reconciliationId, quarter_code: "2026-Q1", company_receivable: "100.00" }]);
     if (sql.includes("FROM recon.quarters WHERE code")) return rows([{ id: reconciliationId }]);
-    if (sql.includes("FROM recon.ledger_verification_entries e")) return rows(matched ? [{ dataset_type: "HISTORICAL_BASE", dataset_id: reconciliationId }] : []);
+    if (sql.includes("FROM recon.ledger_verification_entries e")) return rows(matched ? [{ entry_id: itemId, source_row_key: "test-source", source_payload: {}, dataset_source_payload: {}, invoice_no_normalized: ledger.invoiceNo ?? state.invoiceNo, invoice_date: ledger.invoiceDate ?? state.invoiceDate, invoice_amount: ledger.differenceAmount ?? state.amount, dataset_type: "HISTORICAL_BASE", dataset_id: reconciliationId }] : []);
     if (sql.startsWith("INSERT INTO recon.difference_items")) return rows([{ id: itemId, category: params[1], invoice_no: params[2], invoice_date: params[3], difference_amount: params[4], difference_description: params[5], verification_status: params[6], attachment_keys: [] }]);
     if (sql.startsWith("UPDATE recon.difference_items SET")) {
       const set = sql.split(" WHERE id = ")[0];
@@ -96,7 +96,7 @@ test("status-only forged matched and mismatched both use the actual ledger decis
 
 test("invoice number, amount, date and category edits reverify; unrelated edits preserve status", async () => {
   for (const patch of [{ invoiceNo: "INV-2" }, { differenceAmount: "101.00" }, { invoiceDate: "2026-01-03" }, { category: "lost_invoice" }]) {
-    const valid = differenceFixture();
+    const valid = differenceFixture({ ledger: patch });
     assert.equal((await valid.service.updateDifferenceItem(auth, "2026-Q1", reconciliationId, itemId, patch)).verificationStatus, "matched");
     assert.equal(valid.calls.filter((call) => call.sql.includes("FROM recon.ledger_verification_entries e")).length, 1);
     const invalid = differenceFixture({ matched: false });
@@ -146,7 +146,8 @@ function transferFixture({ matched = true, category = "returned_invoice", batch 
     if (sql.includes("FROM recon.quarters WHERE code")) return rows([{ id: reconciliationId }]);
     if (sql.includes("FROM recon.ledger_verification_entries e")) {
       const found = typeof matched === "function" ? matched(params) : matched;
-      return rows(found ? [{ dataset_type: "CURRENT_YEAR_QUARTER", dataset_id: reconciliationId }] : []);
+      const source = sourceItems.find(item => item.invoice_no === params[0][0]);
+      return rows(found && source ? [{ entry_id: source.id, source_row_key: "test-transfer-source", source_payload: {}, dataset_source_payload: {}, invoice_no_normalized: source.invoice_no, invoice_date: source.invoice_date, invoice_amount: source.difference_amount, dataset_type: "CURRENT_YEAR_QUARTER", dataset_id: reconciliationId }] : []);
     }
     if (sql.startsWith("INSERT INTO recon.difference_items")) {
       pending.push({ sql, params });
@@ -191,7 +192,7 @@ test("unmatched previous-quarter invoice rejects the whole transfer, including a
   const one = transferFixture({ matched: false });
   await assert.rejects(transfer(one, { verificationStatus: "matched" }), { status: 409 });
   assert.equal(one.committed.length, 0);
-  const batch = transferFixture({ batch: true, matched: (params) => params[0] === "INV-1" });
+  const batch = transferFixture({ batch: true, matched: (params) => params[0][0] === "INV-1" });
   await assert.rejects(transfer(batch, { verificationStatus: "not_applicable" }, [sourceItemId, secondSourceItemId]), { status: 409 });
   assert.equal(batch.committed.length, 0);
   assert.equal(batch.calls.filter((call) => call.sql.includes("FROM recon.ledger_verification_entries e")).length, 2);
@@ -203,8 +204,9 @@ test("transfer verifies the copied invoice number, date and amount against the t
     ["sourceInvoiceDate", "2026-01-04", ["INV-1", "2026-01-04", "100.00", reconciliationId]],
     ["sourceAmount", "101.00", ["INV-1", "2026-01-02", "101.00", reconciliationId]],
   ]) {
-    const fixture = transferFixture({ [field]: value, matched: (params) => { assert.deepEqual(params, expected); return true; } });
+    const fixture = transferFixture({ [field]: value, matched: (params) => { assert.deepEqual(params, [[expected[0]], expected[3]]); return true; } });
     await transfer(fixture);
+    assert.deepEqual(fixture.committed[0].params.slice(2,5), expected.slice(0,3));
     assert.equal(fixture.committed[0].params[6], "matched");
   }
 });

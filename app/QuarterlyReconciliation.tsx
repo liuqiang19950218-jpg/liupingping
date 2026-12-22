@@ -604,16 +604,20 @@ const loadCurrentLedger = () =>
 const saveCurrentLedger = (value: LedgerUpload) =>
   dbRequest<IDBValidKey>("readwrite", (store) => store.put(value, "current"));
 async function readLedgerSourceFiles(files: File[]) {
-  const sourceFiles: { sourceFileName: string; headers: string[]; rows: unknown[][] }[] = [];
+  const sourceFiles: { sourceFileName: string; headers: string[]; rows: unknown[][]; sourceFileSha256?: string; sourceSheet?: string; sourceRowNumbers?: number[] }[] = [];
   for (const file of files) {
-    const workbook = XLSX.read(await file.arrayBuffer(), {
+    const bytes = await file.arrayBuffer();
+    const sourceFileSha256 = globalThis.crypto?.subtle ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), value => value.toString(16).padStart(2,"0")).join("") : undefined;
+    const workbook = XLSX.read(bytes, {
       type: "array",
       cellDates: true,
     });
     for (const sheetName of workbook.SheetNames) {
+      const sheet = workbook.Sheets[sheetName];
+      const firstSourceRow = XLSX.utils.decode_range(sheet["!ref"] ?? "A1").s.r + 1;
       const rows = XLSX.utils.sheet_to_json<unknown[]>(
-        workbook.Sheets[sheetName],
-        { header: 1, defval: "", raw: false, dateNF: "yyyy-mm-dd" },
+        sheet,
+        { header: 1, defval: "", raw: false, dateNF: "yyyy-mm-dd", blankrows: true },
       );
       const headerRow = rows
         .slice(0, 5)
@@ -628,8 +632,12 @@ async function readLedgerSourceFiles(files: File[]) {
         );
       if (!headerRow) continue;
       const start = rows.indexOf(headerRow) + 1;
-      if (rows.slice(start).some((row) => row.some((value) => String(value ?? "").trim())))
-        sourceFiles.push({ sourceFileName: workbook.SheetNames.length > 1 ? `${file.name}#${sheetName}` : file.name, headers: headerRow.map(String), rows: rows.slice(start).filter((row) => row.some((value) => String(value ?? "").trim())) });
+      const selectedRows = rows.slice(start).map((row, offset) => ({row, number:firstSourceRow + start + offset})).filter(({row}) => row.some(value => String(value ?? "").trim()));
+      if (selectedRows.length) sourceFiles.push({
+        sourceFileName: workbook.SheetNames.length > 1 ? `${file.name}#${sheetName}` : file.name,
+        headers: headerRow.map(String), rows: selectedRows.map(item => item.row),
+        ...(sourceFileSha256 ? { sourceFileSha256, sourceSheet: sheetName, sourceRowNumbers: selectedRows.map(item => item.number) } : {}),
+      });
     }
   }
   return sourceFiles;
