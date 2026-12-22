@@ -716,7 +716,7 @@ export function ManagementCockpit({ activeTab, onTabChange, isAdmin, ownRegions 
                         <td className="detail-customer" title={row.customer}>{row.customer}</td>
                         <td>{row.owner || "—"}</td>
                         <td className="detail-money difference-money">{detailMoney(row.difference)}</td>
-                        <td>{row.expectedDate || "—"}</td>
+                        <td>{row.solutionDate || "—"}</td>
                         <td><span className="detail-clamp" title={row.solution}>{row.solution || "—"}</span></td>
                         <td>{row.processStage || "—"}</td>
                         <td><span className="detail-status">{formatFollowupStatusLabel(row.followStatus)}</span></td>

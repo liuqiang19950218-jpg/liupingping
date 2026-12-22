@@ -6,7 +6,8 @@ import {
   isResolvedArchiveReconciliation,
 } from "../lib/closed-reconciliation-qualification.mjs";
 import { isCurrentOpenProblem } from "../lib/current-open-problems.mjs";
-import { businessDayDistance, normalizeDateOnly } from "../lib/date-only.mjs";
+import { businessDayDistance } from "../lib/date-only.mjs";
+import { latestFollowupDate, followupOverdueDays } from "../lib/followup-overdue.mjs";
 import { resolveSelectedFollowupDetail } from "../lib/followup-detail-selection.mjs";
 import { matchesProblemDashboardStage, resolveProblemStage } from "../lib/problem-dashboard-stage.mjs";
 import { useDashboardData } from "./dashboard-postgres-data";
@@ -90,7 +91,6 @@ type DashboardMetricFilter =
   | "week";
 
 const ALL = "全部区域";
-const OVERDUE_DAYS = 7;
 const HIGH_AMOUNT = 100000;
 
 const value = (row: unknown[], headers: string[], names: string[]) => {
@@ -108,10 +108,7 @@ const money = (value: number) =>
     ? "0"
     : value.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
 export const latestFollowupAt = (item: Item) =>
-  normalizeDateOnly([...item.followUps]
-    .reverse()
-    .find((entry) => entry.time.trim())
-    ?.time.trim() || item.firstTime);
+  latestFollowupDate(item);
 const latest = latestFollowupAt;
 export const latestFollowupContent = (item: Item) =>
   [...item.followUps].reverse().find((entry) => entry.solution.trim())?.solution.trim() || item.firstSolution;
@@ -130,6 +127,7 @@ export const matchesFollowupDashboardMetric = (item: Item, filter: DashboardMetr
   return matchesProblemDashboardStage({
     stage: stageOf(item),
     expectedDate: item.expectedDate,
+    overdueDays: followupOverdueDays(item) ?? 0,
     latestFollowupAt: latest(item),
     financeAttention: financeOf(item),
   }, filter);
@@ -158,7 +156,7 @@ const tableFilterValue = (item: Item, key: TableFilterKey) => {
     case "amount":
       return money(item.amount);
     case "overdue":
-      return String(dayDistance(latest(item)) ?? "—");
+      return String(followupOverdueDays(item) ?? "—");
     case "firstSolution":
       return item.firstSolution;
     case "latest":
@@ -298,7 +296,7 @@ function Badge({
 }
 
 export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
-  const { quarter, reconciliationById, followups, globalSummary, refresh } = useDashboardData();
+  const { quarter, reconciliationById, followups, refresh } = useDashboardData();
   const items = useMemo(() => toItems(quarter?.label ?? "", reconciliationById, followups), [quarter, reconciliationById, followups]);
   const [region, setRegion] = useState(ALL);
   // Mobile controls update this same explicit filter state as the desktop
@@ -437,7 +435,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
     [items],
   );
   const overdue = useMemo(
-    () => filteredPending.filter((item) => (dayDistance(latest(item)) ?? 0) > OVERDUE_DAYS),
+    () => filteredPending.filter((item) => matchesFollowupDashboardMetric(item, "overdue")),
     [filteredPending],
   );
   const overdueAmount = overdue.reduce(
@@ -467,7 +465,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
           average: list.length
             ? Math.round(
                 list.reduce(
-                  (total, item) => total + (dayDistance(latest(item)) ?? 0),
+                  (total, item) => total + (followupOverdueDays(item) ?? 0),
                   0,
                 ) / list.length,
               )
@@ -476,7 +474,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
       }),
     [region, regions, overdue],
   );
-  const chartStats = globalSummary.map((item) => ({ name: item.region, count: item.overdueCustomerCount, amount: Number(item.overdueAmount) }));
+  const chartStats = regionStats.filter((stat) => stat.name !== ALL).map((stat) => ({ name: stat.name, count: stat.list.length, amount: stat.amount }));
   const chartCount = chartStats.reduce((sum, item) => sum + item.count, 0);
   const chartAmount = chartStats.reduce((sum, item) => sum + item.amount, 0);
   const chartMaxCount = Math.max(1, ...chartStats.map((item) => item.count));
@@ -484,7 +482,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
   const averageOverdueDays = overdue.length
     ? Math.round(
         overdue.reduce(
-          (total, item) => total + (dayDistance(latest(item)) ?? 0),
+          (total, item) => total + (followupOverdueDays(item) ?? 0),
           0,
         ) / overdue.length,
       )
@@ -492,7 +490,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
   const selectedOverdue = [...overdue].sort(
     (a, b) =>
       Math.abs(b.amount) - Math.abs(a.amount) ||
-      (dayDistance(latest(b)) ?? 0) - (dayDistance(latest(a)) ?? 0),
+      (followupOverdueDays(b) ?? 0) - (followupOverdueDays(a) ?? 0),
   );
   const reset = () => {
     setRegion(ALL);
@@ -593,7 +591,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
         item.customer,
         item.owner,
         money(item.amount),
-        String(dayDistance(latest(item)) ?? "—"),
+        String(followupOverdueDays(item) ?? "—"),
         financeOf(item),
         item.firstTime,
         item.firstSolution,
@@ -905,7 +903,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
             <tbody>
               {rows.length ? (
                 rows.map((item) => {
-                  const days = dayDistance(latest(item));
+                  const days = followupOverdueDays(item);
                   return (
                     <tr key={item.id}>
                       <td>{item.quarter}</td>
@@ -927,7 +925,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
                           "—"
                         ) : (
                           <span
-                            className={days > OVERDUE_DAYS ? "uf-overdue" : ""}
+                            className={days > 0 ? "uf-overdue" : ""}
                           >
                             {days} 天
                           </span>
@@ -1048,7 +1046,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
         </div>
         <div className="uf-mobile-list" aria-label="未解决客户跟进卡片列表">
           {rows.length ? rows.map((item) => {
-            const days = dayDistance(latest(item));
+            const days = followupOverdueDays(item);
             return (
               <article className="uf-mobile-item" key={item.id}>
                 <header>
@@ -1059,7 +1057,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
                 <dl className="uf-mobile-summary">
                   <div><dt>负责人</dt><dd>{item.owner || "—"}</dd></div>
                   <div><dt>对账差额</dt><dd className={item.amount < 0 ? "is-negative" : "is-positive"}>{money(item.amount)}</dd></div>
-                  <div><dt>超期天数</dt><dd className={days && days > OVERDUE_DAYS ? "is-overdue" : ""}>{days === null ? "暂无跟进" : `${days} 天`}</dd></div>
+                  <div><dt>超期天数</dt><dd className={days && days > 0 ? "is-overdue" : ""}>{days === null ? "暂无跟进" : `${days} 天`}</dd></div>
                   <div className="uf-mobile-solution"><dt>首次解决方案</dt><dd title={item.firstSolution}>{item.firstSolution || "—"}</dd></div>
                 </dl>
                 <div className="uf-mobile-tags"><Badge type={riskOf(item)} variant="mobile-risk">{riskOf(item)}</Badge><Badge type={financeOf(item)} variant="finance">{financeLabel(financeOf(item))}</Badge><Badge type={followupStage(item)}>{followupStage(item)}</Badge></div>
@@ -1180,7 +1178,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
                       <span>对账差额：<b>{money(item.amount)}</b></span>
                       <span>
                         超期天数：
-                        <b className="uf-overdue">{dayDistance(latest(item)) ?? 0} 天</b>
+                        <b className="uf-overdue">{followupOverdueDays(item)} 天</b>
                       </span>
                       <span>
                         财务关注：
@@ -1360,7 +1358,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
                 <dt>对账差额</dt>
                 <dd>{money(detail.amount)}</dd>
               </div>
-              <div><dt>超期天数</dt><dd>{dayDistance(latest(detail)) === null ? "暂无跟进" : `${dayDistance(latest(detail))} 天`}</dd></div>
+              <div><dt>超期天数</dt><dd>{followupOverdueDays(detail) === null ? "暂无跟进" : `${followupOverdueDays(detail)} 天`}</dd></div>
               <div>
                 <dt>风险等级</dt>
                 <dd>

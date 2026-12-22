@@ -68,7 +68,7 @@ export async function getRegionSummary(code: string): Promise<RegionSummary[]> {
             AND r.manual_resolution_status IS DISTINCT FROM 'resolved' AS open_problem,
           r.solution_date IS NOT NULL AND r.difference IS NOT NULL
             AND r.manual_resolution_status IS DISTINCT FROM 'resolved'
-            AND CURRENT_DATE - COALESCE(e.event_date,r.solution_date) > 7 AS overdue,
+            AND CURRENT_DATE - COALESCE(e.event_date,r.solution_date) > 0 AS overdue,
           COALESCE(d.lost_amount,0) AS lost_amount,
           COALESCE(d.transit_amount,0) AS transit_amount,
           COALESCE(d.returned_amount,0) AS returned_amount,

@@ -11,7 +11,7 @@
 // Verification scope for quarter Q:
 //   active HISTORICAL_BASE  UNION  active CURRENT_YEAR_QUARTER of Q
 //   (NOT earlier quarters — Q2 is already the 1-6月 cumulative file).
-//   Canonical overlap is deduplicated, then amounts are summed per invoice number.
+//   All original rows are summed per invoice number, without canonical deduplication.
 //
 // Server-authoritative: the client never decides matched. It submits
 // invoiceNo/invoiceDate/amount; the server queries PG and decides.
@@ -160,27 +160,36 @@ export function normalizeVerifyProbe(input: {
   return { invoiceNo, date8, amountCents, isoDate };
 }
 
-// Share the same read-only aggregate between automatic fill and save-time verification.
-// Canonical overlap across historical/current snapshots is counted once, as before.
-// The confirmed rule chooses the earliest date when original row order is unavailable.
+// Every stored source row contributes once, including identical rows. Both
+// automatic fill and verification read this same aggregate. A legacy dataset
+// without source order can establish a date only when every date is identical.
 async function readInvoiceTotals(client: SqlClient, quarterId: string, invoices: string[], probe?: VerifyProbe) {
   return client.query(
     `WITH scoped AS (
-       SELECT DISTINCT ON (e.invoice_no_normalized, e.invoice_date, e.invoice_amount)
-         e.invoice_no_normalized, e.invoice_date, e.invoice_amount, d.dataset_type, d.id AS dataset_id
+       SELECT e.invoice_no_normalized, e.invoice_date, e.invoice_amount,
+         d.dataset_type, d.id AS dataset_id, d.imported_at,
+         CASE WHEN e.source_payload->>'sourceOrdinal' ~ '^[0-9]+$'
+           THEN (e.source_payload->>'sourceOrdinal')::bigint END AS source_ordinal
        FROM recon.ledger_verification_entries e
        JOIN recon.ledger_datasets d ON d.id = e.dataset_id
        WHERE e.invoice_no_normalized ${probe ? '= $1' : '= ANY($1::text[])'} AND d.is_active = true
          AND (d.dataset_type = 'HISTORICAL_BASE'
            OR (d.dataset_type = 'CURRENT_YEAR_QUARTER' AND d.quarter_id = ${probe ? '$4' : '$2'}))
-       ORDER BY e.invoice_no_normalized, e.invoice_date, e.invoice_amount, d.dataset_type, d.id
+     ), totals AS (
+       SELECT invoice_no_normalized,
+         CASE WHEN count(DISTINCT invoice_date) = 1 THEN min(invoice_date)
+           WHEN bool_and(source_ordinal IS NOT NULL) THEN
+             (array_agg(invoice_date ORDER BY imported_at, dataset_id, source_ordinal)
+               FILTER (WHERE invoice_date IS NOT NULL))[1] END AS first_date,
+         array_agg(DISTINCT invoice_date::text ORDER BY invoice_date::text)
+           FILTER (WHERE invoice_date IS NOT NULL) AS candidate_dates,
+         sum(invoice_amount)::text AS invoice_amount, count(*)::int AS match_count,
+         (array_agg(dataset_type ORDER BY imported_at, dataset_id, source_ordinal))[1] AS dataset_type,
+         (array_agg(dataset_id ORDER BY imported_at, dataset_id, source_ordinal))[1] AS dataset_id
+       FROM scoped GROUP BY invoice_no_normalized
      )
-     SELECT invoice_no_normalized, min(invoice_date)::text AS invoice_date,
-       sum(invoice_amount)::text AS invoice_amount, count(*)::int AS match_count,
-       (array_agg(dataset_type ORDER BY invoice_date, dataset_type, dataset_id))[1] AS dataset_type,
-       (array_agg(dataset_id ORDER BY invoice_date, dataset_type, dataset_id))[1] AS dataset_id
-     FROM scoped GROUP BY invoice_no_normalized
-     ${probe ? 'HAVING min(invoice_date) = $2::date AND sum(invoice_amount) = $3::numeric' : ''}`,
+     SELECT *, first_date::text AS invoice_date FROM totals
+     ${probe ? 'WHERE first_date = $2::date AND invoice_amount::numeric = $3::numeric' : ''}`,
     probe ? [probe.invoiceNo, probe.isoDate, probe.amountCents, quarterId] : [invoices, quarterId],
   );
 }
@@ -247,9 +256,9 @@ export async function resolveLedgerInvoices(
     const row = byInvoice.get(invoiceNumber);
     if (!row) return { invoiceNumber, status: "not_found" as const, invoiceDate: null, invoiceAmount: null, candidateDates: [] };
     return {
-      invoiceNumber, status: "resolved" as const,
-      invoiceDate: String(row.invoice_date), invoiceAmount: String(row.invoice_amount),
-      candidateDates: [String(row.invoice_date)],
+      invoiceNumber, status: row.invoice_date ? "resolved" as const : "ambiguous" as const,
+      invoiceDate: row.invoice_date ? String(row.invoice_date) : null, invoiceAmount: String(row.invoice_amount),
+      candidateDates: row.candidate_dates ?? [],
     };
   });
 }
@@ -327,11 +336,11 @@ export function parseLedgerSourceFile(file: LedgerSourceFile): {
         if (!invoice || date8.length !== 8) continue;
         const amountCents = amount.toFixed(2);
         const key = canonicalVerificationKey(invoice, date8, amount);
-        if (!key || seen.has(key)) continue;
+        if (!key) continue;
         seen.add(key);
         rows.push({ invoice, date8, amountCents, key });
       }
-      return { keys: [...seen], rows, qualified: seen.size, headerRowFound: true };
+      return { keys: [...seen], rows, qualified: rows.length, headerRowFound: true };
     }
     // Partial/invalid separated headers -> fall through to Format B scan.
   }
@@ -357,11 +366,11 @@ export function parseLedgerSourceFile(file: LedgerSourceFile): {
     if (!invoice || date8.length !== 8) continue;
     const amountCents = amount.toFixed(2);
     const key = canonicalVerificationKey(invoice, date8, amount);
-    if (!key || seen.has(key)) continue;
+    if (!key) continue;
     seen.add(key);
     rows.push({ invoice, date8, amountCents, key });
   }
-  return { keys: [...seen], rows, qualified: seen.size, headerRowFound: true };
+  return { keys: [...seen], rows, qualified: rows.length, headerRowFound: true };
 }
 
 // Import one quarter's current-year ledger from one or more account-set files.
@@ -392,8 +401,8 @@ export async function importQuarterLedger(
   const quarterShort = `q${m[2]}`;
   const year = Number(m[1]);
   const fileNames: string[] = [];
-  const seenKeys = new Set<string>();
   const rows: {
+    sourceOrdinal: number;
     sourceRowKey: string;
     invoice: string;
     date8: string;
@@ -412,10 +421,9 @@ export async function importQuarterLedger(
       throw invalidInput(`文件 ${name} 未解析到可核验的发票记录`);
     }
     for (const row of parsed.rows) {
-      if (seenKeys.has(row.key)) continue; // intra-batch dedupe
-      seenKeys.add(row.key);
       rows.push({
-        sourceRowKey: `lg:${quarterShort}:${row.key}`,
+        sourceOrdinal: rows.length,
+        sourceRowKey: `lg:${quarterShort}:${rows.length}:${row.key}`,
         invoice: row.invoice,
         date8: row.date8,
         amountCents: row.amountCents,
@@ -472,7 +480,7 @@ export async function importQuarterLedger(
         row.date8,
         iso,
         row.amountCents,
-        JSON.stringify({ sourceFile: row.sourceFile }),
+        JSON.stringify({ sourceFile: row.sourceFile, sourceOrdinal: row.sourceOrdinal }),
       );
     }
     await client.query(

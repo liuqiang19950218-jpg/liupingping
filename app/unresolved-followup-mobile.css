@@ -48,8 +48,9 @@
 
 /* Remove redundant region displays from phones; desktop markup/data are retained. */
 @media (max-width:760px) {
-  .uf-page > .uf-region-grid,
   .uf-page > .uf-charts { display:none; }
+  .uf-page > .uf-region-grid { display:block; min-width:0; }
+  .uf-page .uf-region-metrics .uf-mobile-region-metric-aux { display:grid!important; gap:4px; }
   .uf-page { gap:12px; padding:12px 0; background:transparent; }
   .uf-page > .uf-mobile-controls .uf-mobile-heading h2 { font-size:16px; font-weight:600; }
   .uf-page > .uf-mobile-controls .uf-mobile-heading p { font-size:11px; font-weight:400; }
