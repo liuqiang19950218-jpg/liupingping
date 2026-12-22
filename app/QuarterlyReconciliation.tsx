@@ -2714,11 +2714,21 @@ function DifferenceDetailDrawer({
     );
   };
   const resolveInvoice = async (index: number) => {
-    const invoice = (entries[index] as InvoiceEntry | undefined)?.invoice.trim();
+    const current = entries[index] as InvoiceEntry | undefined;
+    const invoice = current?.invoice.trim();
     if (!invoice || !quarter) return;
+    // Blurring an unchanged historical matched row must not rewrite its key
+    // fields using a newly aggregated ledger result.
+    if (current && existingInvoiceIsMatched(current)) return;
     try {
       const result = (await reconciliationApi.resolveLedgerInvoices(quarter, [invoice])).results[0];
-      if (!result || result.invoiceNumber !== invoice || result.status !== "resolved") return;
+      if (!result || result.invoiceNumber !== invoice || result.status === "not_found") return;
+      if (result.status === "ambiguous") {
+        setEntries(entries.map((entry, entryIndex) => entryIndex === index && (entry as InvoiceEntry).invoice.trim() === invoice ? { ...entry, date: "", amount: result.invoiceAmount ?? "" } : entry) as InvoiceEntry[] & OtherEntry[]);
+        setOcrStatus("金额已按发票号累计；底账缺少原始行序，无法确定首条开票日期。");
+        return;
+      }
+      setOcrStatus("");
       setEntries(entries.map((entry, entryIndex) => entryIndex === index && (entry as InvoiceEntry).invoice.trim() === invoice ? { ...entry, date: result.invoiceDate ?? "", amount: result.invoiceAmount ?? "" } : entry) as InvoiceEntry[] & OtherEntry[]);
     } catch { /* retain the established incomplete-row behavior on lookup failure */ }
   };

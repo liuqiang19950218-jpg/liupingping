@@ -31,7 +31,10 @@ test("timestamps and date-only values have identical overdue days", () => {
 
 test("dashboard uses the one date-only normalizer for display and overdue days", async () => {
   const page = await readFile(new URL("../app/UnresolvedFollowupDashboard.tsx", import.meta.url), "utf8");
-  assert.match(page, /normalizeDateOnly\(\[\.\.\.item\.followUps\]/);
+  assert.match(page, /latestFollowupDate\(item\)/);
+  const timing = await readFile(new URL("../lib/followup-overdue.mjs", import.meta.url), "utf8");
+  assert.match(timing, /normalizeDateOnly\(entry.time\)/);
+  assert.match(timing, /businessDayDistance\(latestFollowupDate\(item\), today\)/);
   assert.match(page, /const dayDistance = \(value: string\) => businessDayDistance\(value\)/);
   assert.doesNotMatch(page, /new Date\(`\$\{value\}T00:00:00`\)/);
 });

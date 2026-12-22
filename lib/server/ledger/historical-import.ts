@@ -17,8 +17,8 @@ import { withAdminTransaction } from "../auth/write-policy";
 // SAME Phase-2G-validated normalization (invoice_no / invoice_date /
 // invoice_amount triple) via parseLedgerSourceFile. 账套/区域 columns in the
 // Excel may be kept as provenance inside source_payload but NEVER change the
-// verification rule — verification is still the canonical
-// (invoice_no_normalized, invoice_date, invoice_amount) triple.
+// grouping rule: every original row contributes to its invoice-number total.
+// sourceOrdinal records the supplied file/sheet/row order for the first date.
 //
 // Transaction guarantee:
 //   BEGIN -> create V2 inactive -> bulk insert entries -> validate counts ->
@@ -56,8 +56,8 @@ export async function replaceHistoricalLedger(auth: AuthContext,
 
   // Parse + normalize EVERYTHING before opening the transaction.
   const fileNames: string[] = [];
-  const seen = new Set<string>();
   const rows: {
+    sourceOrdinal: number;
     sourceRowKey: string;
     invoice: string;
     date8: string;
@@ -78,10 +78,9 @@ export async function replaceHistoricalLedger(auth: AuthContext,
     }
     qualifiedTotal += parsed.qualified;
     for (const row of parsed.rows) {
-      if (seen.has(row.key)) continue; // intra-batch canonical dedupe
-      seen.add(row.key);
       rows.push({
-        sourceRowKey: row.key, // invoice|YYYYMMDD|amount2dp (V1 backfill format)
+        sourceOrdinal: rows.length,
+        sourceRowKey: `source:${rows.length}:${row.key}`,
         invoice: row.invoice,
         date8: row.date8,
         amountCents: row.amountCents,
@@ -163,7 +162,7 @@ export async function replaceHistoricalLedger(auth: AuthContext,
           row.date8,
           iso,
           row.amountCents,
-          JSON.stringify({ sourceFile: row.sourceFile }),
+          JSON.stringify({ sourceFile: row.sourceFile, sourceOrdinal: row.sourceOrdinal }),
         );
       }
       await client.query(

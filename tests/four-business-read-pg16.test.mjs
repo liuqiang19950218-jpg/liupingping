@@ -71,23 +71,55 @@ test("PG16 missing status uses original balance rule, keeps Q1, isolates regions
       ('partial','transit','',50,null),
       ('partial','transit','deleted',50,now())`);
     await client.query(`
-      CREATE TABLE recon.ledger_datasets(id text, dataset_type text, quarter_id text, is_active boolean);
-      CREATE TABLE recon.ledger_verification_entries(dataset_id text, invoice_no_normalized text, invoice_date date, invoice_amount numeric);
-      INSERT INTO recon.ledger_datasets VALUES('h','HISTORICAL_BASE',null,true),('q2','CURRENT_YEAR_QUARTER','q2',true),('q1','CURRENT_YEAR_QUARTER','q1',true),('old','HISTORICAL_BASE',null,false);
-      INSERT INTO recon.ledger_verification_entries VALUES
-        ('h','A','2026-04-02',100),('h','A','2026-04-01',50),
-        ('q2','A','2026-04-02',100),
-        ('q1','A','2026-01-01',900),('old','A','2020-01-01',999),
-        ('q2','SINGLE','2026-05-01',12.34),
-        ('q2','SIGNED','2026-05-01',100),('q2','SIGNED','2026-05-02',-20);
+      CREATE TABLE recon.ledger_datasets(id text, dataset_type text, quarter_id text, is_active boolean, imported_at timestamptz DEFAULT now());
+      CREATE TABLE recon.ledger_verification_entries(dataset_id text, invoice_no_normalized text, invoice_date date, invoice_amount numeric, source_payload jsonb DEFAULT '{}');
+      INSERT INTO recon.ledger_datasets(id,dataset_type,quarter_id,is_active) VALUES('h','HISTORICAL_BASE',null,true),('q2','CURRENT_YEAR_QUARTER','q2',true),('q1','CURRENT_YEAR_QUARTER','q1',true),('old','HISTORICAL_BASE',null,false);
+      INSERT INTO recon.ledger_verification_entries(dataset_id,invoice_no_normalized,invoice_date,invoice_amount,source_payload) VALUES
+        ('h','A','2026-04-02',100,'{"sourceOrdinal":0}'),('h','A','2026-04-01',50,'{"sourceOrdinal":1}'),
+        ('q2','A','2026-04-02',100,'{"sourceOrdinal":0}'),
+        ('q1','A','2026-01-01',900,'{"sourceOrdinal":0}'),('old','A','2020-01-01',999,'{"sourceOrdinal":0}'),
+        ('q2','SINGLE','2026-05-01',12.34,'{"sourceOrdinal":1}'),
+        ('q2','SIGNED','2026-05-01',100,'{"sourceOrdinal":2}'),('q2','SIGNED','2026-05-02',-20,'{"sourceOrdinal":3}');
     `);
     const { resolveLedgerInvoices, verifyLedgerInvoice } = await import("../lib/server/ledger/ledger.ts");
+    const cases = [
+      { no: "001", amounts: [1000, 2000], total: 3000 },
+      { no: "002", amounts: [500, 800, 700], total: 2000 },
+      { no: "003", amounts: [100, 200, 300, 400], total: 1000 },
+      { no: "IDENTICAL", amounts: [100, 100, 100, 100], total: 400 },
+      { no: "MIXED", amounts: [100, -20, 30, 40], total: 150 },
+    ];
+    for (const entry of cases) {
+      for (const [index, amount] of entry.amounts.entries()) {
+        const day = entry.no === "MIXED" && index > 0 ? "2026-05-01" : "2026-05-10";
+        await client.query("INSERT INTO recon.ledger_verification_entries(dataset_id,invoice_no_normalized,invoice_date,invoice_amount,source_payload) VALUES('q2',$1,$2,$3,$4)", [entry.no, day, amount, {sourceOrdinal:index}]);
+      }
+      const [resolvedInvoice] = await resolveLedgerInvoices(client,"2026-Q2",[entry.no]);
+      assert.equal(resolvedInvoice.invoiceDate,"2026-05-10",`${entry.no}: first source date, not earliest date`);
+      assert.equal(Number(resolvedInvoice.invoiceAmount),entry.total,`${entry.no}: all ${entry.amounts.length} rows contribute`);
+      const verification = await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:entry.no,invoiceDate:"2026-05-10",amount:entry.total});
+      assert.equal(verification.matched,true);
+      assert.equal(verification.matchCount,entry.amounts.length);
+      assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:entry.no,invoiceDate:"2026-05-10",amount:entry.total+1})).matched,false);
+    }
+    assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"MISSING",invoiceDate:"2026-05-10",amount:1})).matched,false);
+    assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"MIXED",invoiceDate:"2026-05-01",amount:150})).matched,false);
+    await client.query("INSERT INTO recon.ledger_verification_entries(dataset_id,invoice_no_normalized,invoice_date,invoice_amount) VALUES('h','NO-ORDER','2026-05-10',100),('h','NO-ORDER','2026-05-01',200)");
+    const [unknownOrder] = await resolveLedgerInvoices(client,"2026-Q2",["NO-ORDER"]);
+    assert.equal(unknownOrder.status,"ambiguous");
+    assert.equal(unknownOrder.invoiceDate,null,"legacy source order cannot be invented");
+    assert.equal(Number(unknownOrder.invoiceAmount),300);
+    await client.query("INSERT INTO recon.ledger_verification_entries(dataset_id,invoice_no_normalized,invoice_date,invoice_amount,source_payload) VALUES('h','CROSS-ORDER','2026-05-10',100,'{\"sourceOrdinal\":0}'),('q2','CROSS-ORDER','2026-05-01',200,'{\"sourceOrdinal\":0}')");
+    const [crossOrder] = await resolveLedgerInvoices(client,"2026-Q2",["CROSS-ORDER"]);
+    assert.equal(crossOrder.status,"ambiguous","dataset import time is not original source order");
+    assert.equal(Number(crossOrder.invoiceAmount),300);
+    await client.query("DELETE FROM recon.ledger_verification_entries WHERE invoice_no_normalized=ANY($1::text[])", [[...cases.map(row=>row.no),"NO-ORDER","CROSS-ORDER"]]);
     const resolved = await resolveLedgerInvoices(client, "2026-Q2", ["A","SINGLE","SIGNED","MISSING"]);
     assert.deepEqual(resolved.map(row => [row.status,row.invoiceDate,Number(row.invoiceAmount)]), [
-      ["resolved","2026-04-01",150],["resolved","2026-05-01",12.34],
+      ["resolved","2026-04-02",250],["resolved","2026-05-01",12.34],
       ["resolved","2026-05-01",80],["not_found",null,0],
     ]);
-    assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"A",invoiceDate:"2026-04-01",amount:"150"})).matched,true);
+    assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"A",invoiceDate:"2026-04-02",amount:"250"})).matched,true);
     assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"SINGLE",invoiceDate:"2026-05-01",amount:"12.34"})).matched,true);
     assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"A",invoiceDate:"2026-04-02",amount:"100"})).matched,false);
     assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"A",invoiceDate:"2026-04-02",amount:"150"})).matched,false);
@@ -123,15 +155,15 @@ test("PG16 missing status uses original balance rule, keeps Q1, isolates regions
     }
     const createBody={category:"transit",invoiceNo:"A",invoiceDate:"2026-04-02",differenceAmount:"100.00"};
     await assert.rejects(createDifferenceItem(auth,"2026-Q2","explained",createBody),error=>error.status===409);
-    assert.equal((await createDifferenceItem(auth,"2026-Q2","explained",{...createBody,invoiceDate:"2026-04-01",differenceAmount:"150.00"})).verificationStatus,"matched");
+    assert.equal((await createDifferenceItem(auth,"2026-Q2","explained",{...createBody,invoiceDate:"2026-04-02",differenceAmount:"250.00"})).verificationStatus,"matched");
     await client.query("INSERT INTO recon.difference_items(id,reconciliation_id,category,invoice_no,invoice_date,difference_amount,verification_status) VALUES('pending','explained','transit','A','2026-04-02',100,'pending')");
     await assert.rejects(updateDifferenceItem(auth,"2026-Q2","explained","pending",{verificationStatus:"matched"}),error=>error.status===409);
-    assert.equal((await updateDifferenceItem(auth,"2026-Q2","explained","legacy-0",{invoiceDate:"2026-04-01",differenceAmount:"150.00"})).verificationStatus,"matched");
+    assert.equal((await updateDifferenceItem(auth,"2026-Q2","explained","legacy-0",{invoiceDate:"2026-04-02",differenceAmount:"250.00"})).verificationStatus,"matched");
     await assert.rejects(updateDifferenceItem(auth,"2026-Q2","explained","legacy-0",{invoiceDate:"2026-04-02",differenceAmount:"100.00"}),error=>error.status===409);
     assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.difference_items WHERE id LIKE 'legacy-%' AND verification_status='matched'")).rows[0].n,20);
     assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.ledger_verification_entries")).rows[0].n,8);
     // Restore only this isolated test's settlement fixtures after the write-path assertions.
-    await client.query("DELETE FROM recon.difference_items WHERE id LIKE 'legacy-%' OR id='pending' OR difference_amount=150");
+    await client.query("DELETE FROM recon.difference_items WHERE id LIKE 'legacy-%' OR id='pending' OR difference_amount=250");
 
     const { getReconciliations } = await import("../lib/server/recon/recon.ts");
     const q1 = await getReconciliations("2026-Q1", { kind: "ALL" }, client);
@@ -155,6 +187,18 @@ test("PG16 missing status uses original balance rule, keeps Q1, isolates regions
     assert.equal(summary.metrics.allCustomerCount,5);
     assert.equal(summary.metrics.unaccounted,1);
     assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.reconciliations WHERE reconciliation_status IS NULL")).rows[0].n,5);
+    const overdueCount = async () => (await getRegionSummary("2026-Q2")).reduce((sum,row)=>sum+row.overdueCustomerCount,0);
+    await client.query("UPDATE recon.reconciliations SET solution_date=CURRENT_DATE-112 WHERE quarter_id='q2'");
+    assert.equal(await overdueCount(),4,"without followups the original solution date is the deadline");
+    await client.query("INSERT INTO recon.followup_items(id,reconciliation_id) VALUES('f-zero','zero')");
+    await client.query("INSERT INTO recon.followup_events(followup_item_id,occurred_at) VALUES('f-zero',CURRENT_DATE-1)");
+    assert.equal(await overdueCount(),4,"one day after a subsequent followup is already overdue");
+    await client.query("INSERT INTO recon.followup_events(followup_item_id,occurred_at) VALUES('f-zero',CURRENT_DATE)");
+    assert.equal(await overdueCount(),3,"another followup resets the clock immediately");
+    await client.query("UPDATE recon.reconciliations SET solution_date=null WHERE id='partial'");
+    assert.equal(await overdueCount(),2,"no solution date is excluded from the pending overdue set");
+    await client.query("UPDATE recon.reconciliations SET manual_resolution_status='resolved' WHERE id='explained'");
+    assert.equal(await overdueCount(),1,"manual completion remains respected");
   } finally {
     if (created) await client.query("DROP SCHEMA recon CASCADE");
     await client.end();
