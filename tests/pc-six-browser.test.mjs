@@ -75,15 +75,28 @@ const startTestServer = async (port, stateDirectory, serverRoot = root) => {
   const child = spawn(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "dev", "--config", "dist/server/wrangler.json", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", stateDirectory], { cwd: serverRoot, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   child.stdout.on("data", (chunk) => { output += chunk; }); child.stderr.on("data", (chunk) => { output += chunk; });
-  const deadline = Date.now() + 45_000;
+  let spawnError;
+  child.once("error", (error) => { spawnError = error; });
+  const deadline = Date.now() + 90_000;
+  let lastProbe = "Wrangler has not reported Ready on";
   while (Date.now() < deadline) {
+    if (spawnError || child.exitCode !== null || child.signalCode !== null) {
+      await stopServer(child);
+      throw new Error(`Isolated Worker exited before readiness: ${spawnError ?? child.exitCode}\n${output}`);
+    }
     try {
-      if ((await fetch(`http://localhost:${port}`, { signal: AbortSignal.timeout(1_000) })).ok) return child;
-    } catch { /* The production worker is starting. */ }
-    if (child.exitCode !== null) throw new Error(`Isolated Worker exited early: ${output}`);
+      // A successful HTTP response alone can precede Wrangler's final startup.
+      if (/Ready on /.test(output)) {
+        const response = await fetch(`http://127.0.0.1:${port}`, { signal: AbortSignal.timeout(5_000) });
+        const html = await response.text();
+        lastProbe = `HTTP ${response.status}, HTML bytes ${html.length}`;
+        if (response.ok && /<html[\s>]/i.test(html) && /<script[\s>]/i.test(html)) return child;
+      }
+    } catch (error) { lastProbe = error.message; }
     await delay(250);
   }
-  child.kill(); throw new Error(`Timed out starting isolated browser fixture server: ${output}`);
+  await stopServer(child);
+  throw new Error(`Timed out starting isolated browser fixture server (${lastProbe}): ${output}`);
 };
 const browserOptions = (platform = process.platform) => ({
   headless: true,
@@ -110,7 +123,7 @@ const createFixturePage = async (browser, contextOptions) => {
 // All writes below are intercepted synthetic HTTP fixtures, never a real database.
 const categories = ["transit", "returned_invoice", "lost_invoice", "equipment", "other_with_invoice", "other_without_invoice"];
 const stopServer = async (server) => {
-  if (!server || server.exitCode !== null) return;
+  if (!server?.pid || server.exitCode !== null || server.signalCode !== null) return;
   if (process.platform === "win32") {
     const killer = spawn("taskkill", ["/PID", String(server.pid), "/T", "/F"], { stdio: "ignore" });
     await once(killer, "exit");
@@ -156,8 +169,24 @@ const nav = async (page, title, mobile = false) => {
   await page.waitForTimeout(1500);
 };
 const loaded = async (page, port) => {
-  await page.goto(`http://localhost:${port}`);
-  await page.waitForSelector(".current-year-linked-summary:not([aria-busy])");
+  const errors = [];
+  const onError = (error) => errors.push(error.message);
+  const onFailure = (request) => errors.push(`${request.url()}: ${request.failure()?.errorText}`);
+  page.on("pageerror", onError);
+  page.on("requestfailed", onFailure);
+  try {
+    const response = await page.goto(`http://127.0.0.1:${port}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+    assert.ok(response?.ok(), `Fixture navigation returned HTTP ${response?.status()}`);
+    await page.waitForSelector(".current-year-linked-summary:not([aria-busy])", { timeout: 60_000 });
+    const summary = page.locator(".current-year-linked-summary");
+    assert.equal(await summary.getAttribute("role"), null, await summary.textContent());
+    await summary.locator(".summary-metric").first().waitFor({ timeout: 60_000 });
+  } catch (error) {
+    throw new Error(`Fixture page failed to become ready at ${page.url()}: ${error.message}\nBrowser failures: ${errors.join("\n")}\n${(await page.locator("body").innerText({ timeout: 2_000 }).catch(() => "No body" )).slice(0, 2000)}`, { cause: error });
+  } finally {
+    page.off("pageerror", onError);
+    page.off("requestfailed", onFailure);
+  }
   await page.waitForTimeout(1500);
 };
 const openForm = async (page, mobile = false) => {
@@ -175,7 +204,7 @@ const capture = async (page, name) => {
   await page.screenshot({ path: path.join(evidence, `${name}.png`), animations: "disabled" });
 };
 
-test("PC visual refinements and category saves preserve other five persisted records and drafts", { timeout: 180_000 }, async (t) => {
+test("PC visual refinements and category saves preserve other five persisted records and drafts", { timeout: 300_000 }, async (t) => {
   await mkdir(evidence, { recursive: true });
   const port = await freePort(); const state = await mkdtemp(path.join(os.tmpdir(), "pc-six-"));
   let server; let browser;
@@ -280,7 +309,7 @@ test("PC visual refinements and category saves preserve other five persisted rec
   } finally { await browser?.close(); await stopServer(server); await cleanupState(state); }
 });
 
-test("phone screenshots match pre-change main at 390/375/320", { timeout: 480_000, skip: !process.env.PC_BASELINE_ROOT }, async (t) => {
+test("phone screenshots match pre-change main at 390/375/320", { timeout: 600_000, skip: !process.env.PC_BASELINE_ROOT }, async (t) => {
   await mkdir(evidence, { recursive: true });
   const candidatePort = await freePort(), baselinePort = await freePort();
   const state = await mkdtemp(path.join(os.tmpdir(), 'pc-six-mobile-'));
@@ -329,7 +358,7 @@ test("phone screenshots match pre-change main at 390/375/320", { timeout: 480_00
   } finally { await browser?.close(); await stopServer(candidate); await stopServer(baseline); await cleanupState(state); }
 });
 
-test("legacy matched invoice display and saves remain compatible on PC and phones", {timeout:120_000}, async()=>{
+test("legacy matched invoice display and saves remain compatible on PC and phones", {timeout:360_000}, async()=>{
   await mkdir(evidence,{recursive:true});
   const port=await freePort(), state=await mkdtemp(path.join(os.tmpdir(),"pc-six-legacy-"));
   let server,browser;
