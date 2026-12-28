@@ -18,7 +18,7 @@ const invoice='25322000000066038610';
 const fixture=buildLedgerProvenance({V3_LEGACY_LEDGER_KEYS:path.join(root,'tests/fixtures/ledger-source-keys.fixture.json'),V3_LEGACY_LEDGER_LOOKUP:path.join(root,'tests/fixtures/ledger-source-lookup.fixture.json')});
 const legacyMetadata={canonical_surface:'union(pathA lookup YYYY-MM-DD, pathB keyset)',legacy_sha256_keys:fixture.keysSha256,legacy_sha256_lookup:fixture.lookupSha256};
 
-test('PG16 source classification, actual HTTP save/verify and PC/phone acceptance', {skip:!database,timeout:600_000},async t=>{
+test('PG16 explicit invoice selection, actual HTTP save/verify and PC/phone acceptance', {skip:!database,timeout:600_000},async t=>{
   const target=new URL(database);
   assert.equal(target.hostname,'127.0.0.1');
   assert.match(target.pathname,/^\/(v3_invoice_identity_test|v3_account_init_ci_test)$/);
@@ -88,7 +88,7 @@ test('PG16 source classification, actual HTTP save/verify and PC/phone acceptanc
     for(const entry of compatibility) historicalItems.push({ ...entry, id:(await client.query("INSERT INTO recon.difference_items(reconciliation_id,category,invoice_no,invoice_date,difference_amount,verification_status,created_by_account_id,data_source) VALUES($1,$2,$3,$4,$5,'matched','REGION_SUZHOU','region_account_manual') RETURNING id",[parents[1],entry.category,entry.invoice_no,entry.invoice_date,entry.difference_amount])).rows[0].id });
     await client.query("SELECT set_config('recon.actor_account_id','ADMIN',false)");
     const ledgerFingerprint=async()=>(await client.query("SELECT count(*)::int AS n,sum(invoice_amount)::text AS amount,md5(string_agg(row_to_json(e)::text,'' ORDER BY id)) AS content FROM recon.ledger_verification_entries e")).rows[0];
-    const before=await ledgerFingerprint();
+    let before=await ledgerFingerprint();
     const state=await mkdtemp(path.join(os.tmpdir(),'v3-identity-worker-'));
     const port=27163,origin=`http://127.0.0.1:${port}`;
     server=spawn(process.execPath,['node_modules/wrangler/bin/wrangler.js','dev','--config','dist/server/wrangler.json','--ip','127.0.0.1','--port',String(port),'--persist-to',state,'--var',`DATABASE_URL:${database}`],{cwd:root,stdio:['ignore','pipe','pipe']});
@@ -107,25 +107,49 @@ test('PG16 source classification, actual HTTP save/verify and PC/phone acceptanc
       assert.equal(response.status(),status,await response.text());return response.json();
     };
     const results=[];
-    for(const [no,total,count] of [[invoice,1800,2],['INDEPENDENT',3600,3],['COMBINATION',90,2],['EQUAL',600,2],['THREE',3800,3],['FOUR',400,4],['REUSED',1800,2],['INTERSECTION',50,1]]) {
-      const resolved=await post('resolve',{invoiceNumbers:[no]});
-      assert.equal(Number(resolved.results[0].invoiceAmount),total,JSON.stringify(resolved));
-      const verified=await post('verify',{invoiceNo:no,invoiceDate:'2025-02-10',amount:total});
-      assert.equal(verified.matched,true);assert.equal(verified.matchCount,count);
-      assert.equal((await post('verify',{invoiceNo:no,invoiceDate:'2025-02-10',amount:total+1})).matched,false);
-      results.push({invoice:no,total,count});
-    }
-    assert.equal((await post('verify',{invoiceNo:invoice,invoiceDate:'2025-02-10',amount:3600})).matched,false);
-    const ambiguous=await post('resolve',{invoiceNumbers:['MULTIDATE']});assert.equal(ambiguous.results[0].status,'ambiguous');assert.equal(ambiguous.results[0].invoiceDate,null);
-    const missing=await post('resolve',{invoiceNumbers:['DOES-NOT-EXIST']});assert.equal(missing.results[0].status,'not_found');
-    assert.equal((await post('resolve',{invoiceNumbers:['SUMMARY-ONLY']},409)).code,'LEDGER_SOURCE_AMBIGUOUS');
-    assert.equal((await post('resolve',{invoiceNumbers:['CROSS-FORMAT']},409)).code,'LEDGER_SOURCE_AMBIGUOUS');
+    const resolve=async no=>(await post('resolve',{invoiceNumbers:[no]})).results[0];
+    const verify=async(no,ids,amount,status=200,date='2025-02-10')=>post('verify',{invoiceNo:no,invoiceDate:date,amount,selectedRecordIds:ids},status);
+    const legacy=await resolve(invoice);assert.equal(legacy.candidates.length,3);assert.equal(legacy.invoiceAmount,null);
+    const all=legacy.candidates.map(row=>row.id),partial=legacy.candidates.filter(row=>row.invoiceAmount!=='1800.00').map(row=>row.id);
+    assert.equal((await verify(invoice,all,'3600.00')).matchCount,3);results.push({case:'A',total:3600});
+    assert.equal((await verify(invoice,partial,'1800.00')).matchCount,2);results.push({case:'B',total:1800});
+    await verify(invoice,undefined,'3600.00',409);
+    await add(historical,'LEGACY-EQUAL',900,'legacy-equal-1');await add(historical,'LEGACY-EQUAL',900,'legacy-equal-2');
+    const equal=await resolve('LEGACY-EQUAL');assert.equal(equal.candidates.length,2);assert.notEqual(equal.candidates[0].id,equal.candidates[1].id);
+    assert.equal((await verify('LEGACY-EQUAL',equal.candidates.map(row=>row.id),'1800.00')).matchCount,2);
+    assert.equal((await verify('LEGACY-EQUAL',[equal.candidates[0].id],'900.00')).matchCount,1);results.push({case:'C/G',totals:[1800,900]});
+    const four=await resolve('FOUR');assert.equal(four.candidates.length,4);
+    for(let mask=1;mask<16;mask++){const chosen=four.candidates.filter((_,i)=>mask&(1<<i));assert.equal((await verify('FOUR',chosen.map(row=>row.id),String(chosen.length*100))).matchCount,chosen.length);}results.push({case:'D',combinations:15});
+    await verify(invoice,[],'0.00',400);results.push({case:'E',rejected:true});
+    await verify(invoice,all,'3599.00',409);
+    await verify(invoice,['00000000-0000-4000-8000-000000000000'],'3600.00',409);
+    await verify(invoice,[all[0],all[0]],'600.00',400);
+    await verify(invoice,[four.candidates[0].id],'100.00',409);results.push({case:'F',rejected:true});
+    const wrong=(await client.query('SELECT id::text FROM recon.ledger_verification_entries WHERE dataset_id=$1 LIMIT 1',[inactive])).rows[0].id;
+    await verify('INDEPENDENT',[wrong],'999.00',409);
+    const cross=await resolve('CROSS-FORMAT');assert.equal(cross.candidates.length,2);assert.equal((await verify('CROSS-FORMAT',cross.candidates.map(row=>row.id),'100.00')).matchCount,2);
+    const ambiguous=await resolve('MULTIDATE');assert.equal(ambiguous.status,'ambiguous');assert.ok(ambiguous.candidates.length>1);
+    const ambiguousIds=ambiguous.candidates.map(row=>row.id),ambiguousTotal=String(ambiguous.candidates.reduce((sum,row)=>sum+Number(row.invoiceAmount),0));
+    assert.equal((await verify('MULTIDATE',ambiguousIds,ambiguousTotal,200,ambiguous.candidates[0].invoiceDate)).matched,true);
+    assert.equal((await resolve('DOES-NOT-EXIST')).status,'not_found');
+    assert.equal((await resolve('SUMMARY-ONLY')).candidates.length,1);
+    const createBody={category:'transit',invoiceNo:invoice,invoiceDate:'2025-02-10',differenceAmount:'1800.00',differenceDescription:'选择保存测试',attachmentKeys:[],selectedRecordIds:partial};
+    const saveURL=`${origin}/api/quarter/2026-Q2/reconciliations/${parents[0]}/difference-items`;
+    const savedResponse=await context.request.post(saveURL,{headers:{Origin:origin},data:createBody});assert.equal(savedResponse.status(),201,await savedResponse.text());
+    const savedItem=(await savedResponse.json()).item;assert.deepEqual(savedItem.ledgerSelection.recordIds,partial);
+    const sameAmountOtherChoice=legacy.candidates.filter(row=>row.invoiceAmount==='1800.00').map(row=>row.id);
+    const changed=await context.request.patch(`${saveURL}/${savedItem.id}`,{headers:{Origin:origin},data:{selectedRecordIds:sameAmountOtherChoice}});assert.equal(changed.status(),200,await changed.text());assert.deepEqual((await changed.json()).item.ledgerSelection.recordIds,sameAmountOtherChoice);
+    const forged=await context.request.patch(`${saveURL}/${savedItem.id}`,{headers:{Origin:origin},data:{selectedRecordIds:[four.candidates[0].id]}});assert.equal(forged.status(),409,await forged.text());
+    results.push({case:'H',crossDataset:true,inactiveRejected:true,ambiguousExplicitDate:true,savedSelectionReloaded:true});
+    const getSaved=await context.request.get(saveURL);assert.deepEqual((await getSaved.json()).items.find(row=>row.id===savedItem.id).ledgerSelection.recordIds,sameAmountOtherChoice);
+    await client.query('UPDATE recon.difference_items SET deleted_at=now() WHERE id=$1',[savedItem.id]);
     for(const entry of historicalItems) {
       const response=await context.request.patch(`${origin}/api/quarter/2026-Q2/reconciliations/${parents[1]}/difference-items/${entry.id}`,{headers:{Origin:origin},data:{category:entry.category,invoiceNo:entry.invoice_no,invoiceDate:entry.invoice_date,differenceAmount:entry.difference_amount,verificationStatus:'pending',differenceDescription:'隔离兼容复核'}});
       assert.equal(response.status(),200,await response.text());assert.equal((await response.json()).item.verificationStatus,'matched');
     }
     assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.difference_items WHERE reconciliation_id=$1 AND verification_status='matched'",[parents[1]])).rows[0].n,167);
     await writeFile(path.join(evidence,'progress.json'),JSON.stringify({stage:'API and 167 compatibility passed',actual:!!actual}));
+    before=await ledgerFingerprint();
     await context.close();
     for(const width of [1440,390,320]) {
       await client.query("UPDATE recon.difference_items SET invoice_no='LEGACY',invoice_date='2025-01-01',difference_amount=100,verification_status='matched' WHERE id=$1",[item]);
@@ -145,8 +169,23 @@ test('PG16 source classification, actual HTTP save/verify and PC/phone acceptanc
       await detailReady;
       await page.locator('.difference-summary-row').first().locator('button').click();
       await page.waitForFunction(()=>document.querySelector('.difference-detail-drawer input[placeholder="填写发票号码"]')?.value==='LEGACY');
-      const input=page.locator('input[placeholder="填写发票号码"]').first();await input.fill(invoice);await input.press('Tab');
-      await page.waitForFunction(()=>Number(document.querySelector('.difference-detail-drawer input[type="number"]')?.value)===1800,null,{timeout:30_000});
+      const input=page.locator('input[placeholder="填写发票号码"]').first();
+      await input.fill('LEGACY-EQUAL');await input.press('Tab');
+      const equalPicker=page.getByRole('dialog',{name:'选择发票记录',exact:true});await equalPicker.waitFor();assert.equal(await equalPicker.getByRole('checkbox').count(),2);
+      await equalPicker.getByRole('button',{name:'全选',exact:true}).click();await equalPicker.getByRole('status').filter({hasText:'1800.00'}).waitFor();await equalPicker.getByRole('button',{name:'确认选择',exact:true}).click();
+      await page.locator('.difference-detail-drawer').getByRole('button',{name:'选择记录',exact:true}).first().click();
+      await equalPicker.getByRole('checkbox').nth(1).uncheck();await equalPicker.getByRole('status').filter({hasText:'900.00'}).waitFor();await equalPicker.getByRole('button',{name:'确认选择',exact:true}).click();
+      await page.waitForFunction(()=>Number(document.querySelector('.difference-detail-drawer input[type="number"]')?.value)===900);
+      await input.evaluate((element,value)=>{const data=new DataTransfer();data.setData('text/plain',value);element.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));},invoice);
+      const picker=page.getByRole('dialog',{name:'选择发票记录',exact:true});await picker.waitFor();
+      assert.equal(await picker.getByRole('checkbox').count(),3);assert.equal(await picker.getByRole('button',{name:'确认选择',exact:true}).isDisabled(),true);
+      await picker.getByRole('button',{name:'全选',exact:true}).click();await picker.getByRole('status').filter({hasText:'3600.00'}).waitFor();
+      await picker.getByRole('button',{name:'取消全选',exact:true}).click();assert.equal(await picker.getByRole('button',{name:'确认选择',exact:true}).isDisabled(),true);
+      await picker.getByRole('button',{name:'全选',exact:true}).click();
+      assert.ok(await picker.evaluate(el=>el.scrollWidth<=el.clientWidth));assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await page.screenshot({path:path.join(evidence,`picker-${width}.png`),fullPage:true});
+      await picker.getByRole('button',{name:'确认选择',exact:true}).click();await picker.waitFor({state:'detached'});
+      await page.waitForFunction(()=>Number(document.querySelector('.difference-detail-drawer input[type="number"]')?.value)===3600,null,{timeout:30_000});
       await page.waitForFunction(()=>document.querySelector('.difference-detail-drawer')?.innerText.includes('往来明细核验：正确'),null,{timeout:30_000});
       await page.screenshot({path:path.join(evidence,`invoice-${width}.png`),fullPage:true});
       await page.locator('.difference-detail-drawer textarea').first().fill(`来源身份修复验收${width}`);
@@ -166,53 +205,14 @@ test('PG16 source classification, actual HTTP save/verify and PC/phone acceptanc
       }
       await page.locator('.top-save-button').click();await page.locator('.sales-modal').waitFor({state:'detached',timeout:15_000}).catch(async error=>{await page.screenshot({path:path.join(evidence,`save-failed-${width}.png`),fullPage:true});throw new Error(`${error.message}\n${await page.locator('body').innerText()}`);});
       const saved=(await client.query('SELECT invoice_no,difference_amount,verification_status FROM recon.difference_items WHERE id=$1',[item])).rows[0];
-      assert.equal(saved.invoice_no,invoice);assert.equal(Number(saved.difference_amount),1800);assert.equal(saved.verification_status,'matched');
+      assert.equal(saved.invoice_no,invoice);assert.equal(Number(saved.difference_amount),3600);assert.equal(saved.verification_status,'matched');
       await writeFile(path.join(evidence,'progress.json'),JSON.stringify({stage:'browser saved',width}));
       await pageContext.close();
     }
     assert.deepEqual(await ledgerFingerprint(),before,'all raw ledger rows and amounts must remain byte-for-byte unchanged');
     assert.equal((await client.query('SELECT count(*)::int AS n FROM recon.ledger_verification_entries WHERE dataset_id=$1 AND invoice_no_normalized=$2',[historical,invoice])).rows[0].n,3);
-    const preserved = await ledgerFingerprint();
-    await client.query('UPDATE recon.ledger_datasets SET is_active=false WHERE id=$1',[current]);
-    const summaryReference=await dataset('CURRENT_YEAR_QUARTER',q2,true,legacyMetadata);
-    await add(summaryReference,invoice,1800,`${invoice}|20250210|1800.00`);
-    const summaryBefore=await ledgerFingerprint();
-    const repeatContext=await browser.newContext();
-    assert.equal((await repeatContext.request.post(`${origin}/api/auth/login`,{headers:{Origin:origin},data:{accountId:'ADMIN',password}})).status(),200);
-    const repeatVerify=await repeatContext.request.post(`${origin}/api/quarter/2026-Q2/ledger/verify`,{data:{invoiceNo:invoice,invoiceDate:'2025-02-10',amount:1800}});
-    assert.equal(repeatVerify.status(),200,await repeatVerify.text());assert.equal((await repeatVerify.json()).matchCount,2);
-    assert.deepEqual(await ledgerFingerprint(),summaryBefore);
-    await client.query('UPDATE recon.ledger_datasets SET is_active=false WHERE id=ANY($1::uuid[])',[[historical,summaryReference]]);
-    await client.query('UPDATE recon.ledger_datasets SET is_active=true WHERE id=$1',[current]);
-    const newHistorical=await dataset('HISTORICAL_BASE',null,true);
-    await add(newHistorical,'REUSED',300,'same-source-reference',knownSource(3));
-    await add(newHistorical,'UNKNOWN-CROSS',10,'unknown-1');await add(current,'UNKNOWN-CROSS',20,'unknown-2');
-    await add(newHistorical,'CONFLICT',100,'conflict-1',knownSource(10));await add(current,'CONFLICT',101,'conflict-2',knownSource(10));
-    const reusedBefore=await ledgerFingerprint();
-    const reused=await repeatContext.request.post(`${origin}/api/quarter/2026-Q2/ledger/verify`,{data:{invoiceNo:'REUSED',invoiceDate:'2025-02-10',amount:1800}});
-    assert.equal(reused.status(),200,await reused.text());assert.equal((await reused.json()).matchCount,2);
-    for(const no of ['UNKNOWN-CROSS','CONFLICT']) {
-      const unsafe=await repeatContext.request.post(`${origin}/api/quarter/2026-Q2/ledger/resolve`,{data:{invoiceNumbers:[no]}});
-      assert.equal(unsafe.status(),409,await unsafe.text());assert.equal((await unsafe.json()).code,'LEDGER_SOURCE_AMBIGUOUS');
-    }
-    assert.deepEqual(await ledgerFingerprint(),reusedBefore);
-    let formalSnapshotVerified=false;
-    if(process.env.V3_FORMAL_INVOICE_SNAPSHOT) {
-      const snapshot=JSON.parse(await readFile(process.env.V3_FORMAL_INVOICE_SNAPSHOT,'utf8'));
-      assert.equal(snapshot.invoice,invoice);assert.equal(snapshot.all_matching_records.length,3);
-      await client.query('UPDATE recon.ledger_datasets SET is_active=false WHERE id=ANY($1::uuid[])',[[newHistorical,current]]);
-      const actualDataset=await dataset('HISTORICAL_BASE',null,true,snapshot.all_matching_records[0].dataset_source_payload);
-      for(const entry of snapshot.all_matching_records) await add(actualDataset,entry.invoice_no,entry.invoice_amount,entry.source_row_key,entry.source_payload,entry.invoice_date);
-      const actualBefore=await ledgerFingerprint();
-      const actualResolve=await repeatContext.request.post(`${origin}/api/quarter/2026-Q2/ledger/resolve`,{data:{invoiceNumbers:[invoice]}});
-      assert.equal(actualResolve.status(),200,await actualResolve.text());assert.equal(Number((await actualResolve.json()).results[0].invoiceAmount),1800);
-      const actualVerify=await repeatContext.request.post(`${origin}/api/quarter/2026-Q2/ledger/verify`,{data:{invoiceNo:invoice,invoiceDate:'2025-02-10',amount:1800}});
-      assert.equal(actualVerify.status(),200,await actualVerify.text());assert.equal((await actualVerify.json()).matchCount,2);
-      assert.deepEqual(await ledgerFingerprint(),actualBefore);
-      formalSnapshotVerified=true;
-    }
-    await repeatContext.close();
-    await writeFile(path.join(evidence,'results.json'),JSON.stringify({results,formalSnapshotVerified,matched167:actual?'actual-private-snapshot':'synthetic-ci',before,after:preserved,summaryReferencePreserved:true,crossDatasetReferencePreserved:true,widths:[1440,390,320]},null,2));
+    const preserved=await ledgerFingerprint();
+    await writeFile(path.join(evidence,'results.json'),JSON.stringify({results,matched167:actual?'actual-private-snapshot':'synthetic-ci',before,after:preserved,widths:[1440,390,320]},null,2));
     t.diagnostic(`PG16 + HTTP + browser evidence: ${evidence}`);
   } finally {
     await browser?.close();

@@ -255,7 +255,7 @@ test("mobile account area logs out and revisits require login; PC retains its ex
   }
 });
 
-test("quarter text, three detail status labels and duplicate invoice autofill work on PC and phones", { timeout: 120_000 }, async () => {
+test("quarter text, three detail status labels and explicit invoice selection work on PC and phones", { timeout: 120_000 }, async () => {
   const port = await freePort(), state = await mkdtemp(path.join(os.tmpdir(), "recon-four-business-"));
   let server, browser;
   try {
@@ -264,10 +264,10 @@ test("quarter text, three detail status labels and duplicate invoice autofill wo
       const context = await browser.newContext({ viewport:{width,height:900}, isMobile:width<=760, hasTouch:width<=760 });
       await context.route("**/api/**", async route => {
         const url = new URL(route.request().url()); let result;
-        if (url.pathname.endsWith("/ledger/resolve")) result={results:[{invoiceNumber:"DUPLICATE-TEST",status:"resolved",invoiceDate:"2026-04-01",invoiceAmount:"150.00",candidateDates:["2026-04-01"]}]};
+        if (url.pathname.endsWith("/ledger/resolve")) result={results:[{invoiceNumber:"DUPLICATE-TEST",status:"ambiguous",invoiceDate:null,invoiceAmount:null,candidateDates:["2026-04-01"],candidates:[100,50].map((amount,i)=>({id:`00000000-0000-4000-8000-00000000000${i+1}`,invoiceNumber:"DUPLICATE-TEST",invoiceDate:"2026-04-01",invoiceAmount:amount.toFixed(2),datasetId:"fixture",datasetType:"HISTORICAL_BASE"}))}]};
         else if(url.pathname.endsWith("/ledger/verify")) {
           const body=route.request().postDataJSON();
-          assert.equal(body.amount,"150.00"); assert.equal(body.invoiceDate,"2026-04-01");
+          assert.equal(body.selectedRecordIds.length,2); assert.equal(body.amount,"150.00"); assert.equal(body.invoiceDate,"2026-04-01");
           result={status:"matched",matched:true};
         } else {
           result=responseFor(url.href);
@@ -292,6 +292,8 @@ test("quarter text, three detail status labels and duplicate invoice autofill wo
       await page.locator(".difference-summary-row button").first().click();
       await page.getByPlaceholder("填写发票号码",{exact:true}).first().fill("DUPLICATE-TEST");
       await page.getByPlaceholder("填写发票号码",{exact:true}).first().blur();
+      const picker=page.getByRole('dialog',{name:'选择发票记录',exact:true});await picker.waitFor();
+      assert.equal(await picker.getByRole('checkbox').count(),2);await picker.getByRole('button',{name:'全选',exact:true}).click();await picker.getByRole('button',{name:'确认选择',exact:true}).click();
       await page.waitForFunction(()=>document.querySelector('.difference-detail-drawer input[type="number"]')?.value==="150.00");
       assert.equal(await page.locator('.difference-detail-drawer input[type="date"]').first().inputValue(),"2026-04-01");
       await page.getByText("往来明细核验：正确",{exact:true}).waitFor();

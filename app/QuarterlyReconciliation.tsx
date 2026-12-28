@@ -18,6 +18,7 @@ import { DataImportCenter } from "./DataImportCenter";
 import { QuarterArchiveDownload } from "./QuarterArchiveDownload";
 import { PreviousQuarterDifferenceTransferDrawer } from "./PreviousQuarterDifferenceTransferDrawer";
 import { BatchInvoiceScreenshotDrawer } from "./BatchInvoiceScreenshotDrawer";
+import { InvoiceRecordPicker, selectedInvoiceTotal } from "./InvoiceRecordPicker";
 import { VoiceInputButton } from "./VoiceInputButton";
 import { useDesktopStickyTable } from "./use-desktop-sticky-table";
 import { preserveImportedOrder } from "../lib/reconciliation-import-order.mjs";
@@ -27,6 +28,7 @@ import {
   differenceAttachmentApi,
   ReconciliationApiError,
   type DifferenceItem,
+  type LedgerCandidate,
   type MaterialStatus,
   type QuarterDifferenceItem,
   type Reconciliation,
@@ -44,6 +46,8 @@ import "./reconciliation-writeoff-section.css";
 import "./data-import-tech.css";
 
 type InvoiceEntry = {
+  selectedRecordIds?: string[];
+  selectedRecords?: LedgerCandidate[];
   id?: string;
   verificationStatus?: DifferenceItem["verificationStatus"];
   date: string;
@@ -257,7 +261,7 @@ const apiSheet = (quarter: string, reconciliations: Reconciliation[], material: 
 const formFromDifferenceItems = (base: DetailForm, items: DifferenceItem[]): DetailForm => {
   const next = { ...base };
   (['transit', 'returned', 'lost', 'instrument', 'otherInvoice'] as DifferenceType[]).forEach((category) => {
-    next[category] = items.filter((item) => toFormDifferenceCategory(item.category) === category).map((item) => ({ id: item.id, verificationStatus: item.verificationStatus, date: item.invoiceDate ?? "", invoice: item.invoiceNo ?? "", amount: item.differenceAmount ?? "", note: item.differenceDescription ?? "" })) as InvoiceEntry[];
+    next[category] = items.filter((item) => toFormDifferenceCategory(item.category) === category).map((item) => ({ id: item.id, verificationStatus: item.verificationStatus, selectedRecordIds: item.ledgerSelection?.recordIds, selectedRecords: item.ledgerSelection?.records, date: item.invoiceDate ?? "", invoice: item.invoiceNo ?? "", amount: item.differenceAmount ?? "", note: item.differenceDescription ?? "" })) as InvoiceEntry[];
     if (!next[category].length) next[category] = [blankInvoice()];
   });
   next.other = items.filter((item) => toFormDifferenceCategory(item.category) === 'other').map((item) => ({ id: item.id, verificationStatus: item.verificationStatus, amount: item.differenceAmount ?? "", note: item.differenceDescription ?? "", image: item.attachmentKeys[0] ?? "" }));
@@ -1546,7 +1550,7 @@ export function QuarterlyReconciliation({
         return entries.filter((entry) => category === 'other'
           ? num(entry.amount) !== 0 || entry.note.trim() || Boolean((entry as OtherEntry).image || (entry as OtherEntry).pendingImage)
           : hasInvoiceNumber(entry as InvoiceEntry)).map((entry) => ({
-            id: entry.id, formCategory: category, category: toApiDifferenceCategory(category), invoiceNo: category === 'other' ? null : (entry as InvoiceEntry).invoice || null,
+            id: entry.id, selectedRecordIds: category === "other" ? undefined : (entry as InvoiceEntry).selectedRecordIds, formCategory: category, category: toApiDifferenceCategory(category), invoiceNo: category === 'other' ? null : (entry as InvoiceEntry).invoice || null,
             invoiceDate: category === 'other' ? null : (entry as InvoiceEntry).date || null,
             differenceAmount: entry.amount || null, differenceDescription: entry.note || null,
             attachmentKeys: category === 'other' ? [String((entry as OtherEntry).image ?? '').trim()].filter(Boolean) : [],
@@ -2661,7 +2665,7 @@ function DifferenceDetailDrawer({
   const meta = DIFFERENCE_SUMMARIES.find((item) => item.type === type)!;
   const entries = entriesFor(form, type);
   const existingInvoiceIsMatched = useCallback((entry: InvoiceEntry) =>
-    preserveMatchedInvoice(persistedItems.find((item) => item.id === entry.id), {
+    !entry.selectedRecordIds && !persistedItems.find(item => item.id === entry.id)?.ledgerSelection && preserveMatchedInvoice(persistedItems.find((item) => item.id === entry.id), {
       category: toApiDifferenceCategory(type), invoiceNo: entry.invoice,
       invoiceDate: entry.date, differenceAmount: entry.amount,
     }), [persistedItems, type]);
@@ -2676,6 +2680,11 @@ function DifferenceDetailDrawer({
   const [screenshotOpen, setScreenshotOpen] = useState(false);
   const [verificationResults, setVerificationResults] = useState<Record<number, "matched" | "not_found" | "error">>({});
   const verifyRequest = useRef<AbortController | null>(null);
+  const entriesVersion = useRef(0);
+  useEffect(()=>{entriesVersion.current+=1;},[entries]);
+  const lookupSequence = useRef(0);
+  const [pendingPaste,setPendingPaste]=useState<number|null>(null);
+  const [picker, setPicker] = useState<{index:number; invoice:string; entry:InvoiceEntry; candidates:LedgerCandidate[]} | null>(null);
   const setEntries = (next: InvoiceEntry[] | OtherEntry[]) =>
     onChange({ ...form, [type]: next } as DetailForm);
   const add = () =>
@@ -2717,29 +2726,25 @@ function DifferenceDetailDrawer({
         if (entryIndex !== index) return entry;
         const current = entry as InvoiceEntry;
         if (!normalizedInvoice) return blankInvoice();
-        return normalizedInvoice ? { ...current, invoice: normalizedInvoice } : blankInvoice();
+        return normalizedInvoice === current.invoice ? current : { ...current, invoice: normalizedInvoice, date: "", amount: "", selectedRecordIds: undefined, selectedRecords: undefined };
       }) as InvoiceEntry[],
     );
   };
-  const resolveInvoice = async (index: number) => {
-    const current = entries[index] as InvoiceEntry | undefined;
-    const invoice = current?.invoice.trim();
-    if (!invoice || !quarter) return;
-    // Blurring an unchanged historical matched row must not rewrite its key
-    // fields using a newly aggregated ledger result.
-    if (current && existingInvoiceIsMatched(current)) return;
+  const resolveInvoice = async (index: number, explicit=false) => {
+    const current=entries[index] as InvoiceEntry|undefined,invoice=current?.invoice.trim();
+    if(!current||!invoice||!quarter||(!explicit&&existingInvoiceIsMatched(current)))return;
+    const sequence=++lookupSequence.current,version=entriesVersion.current;
     try {
-      const result = (await reconciliationApi.resolveLedgerInvoices(quarter, [invoice])).results[0];
-      if (!result || result.invoiceNumber !== invoice || result.status === "not_found") return;
-      if (result.status === "ambiguous") {
-        setEntries(entries.map((entry, entryIndex) => entryIndex === index && (entry as InvoiceEntry).invoice.trim() === invoice ? { ...entry, date: "", amount: result.invoiceAmount ?? "" } : entry) as InvoiceEntry[] & OtherEntry[]);
-        setOcrStatus("金额已按发票号累计；底账缺少原始行序，无法确定首条开票日期。");
-        return;
-      }
+      const result=(await reconciliationApi.resolveLedgerInvoices(quarter,[invoice])).results[0];
+      if(sequence!==lookupSequence.current||version!==entriesVersion.current)return;
+      if(!result?.candidates.length){setOcrStatus("公司往来底账未找到该发票号");return;}
+      if(result.candidates.length>1){setPicker({index,invoice,entry:current,candidates:result.candidates});return;}
+      const row=result.candidates[0];
+      setEntries(entries.map((entry,i)=>i===index?{...entry,date:row.invoiceDate,amount:row.invoiceAmount,selectedRecordIds:[row.id],selectedRecords:[row]}:entry) as InvoiceEntry[]);
       setOcrStatus("");
-      setEntries(entries.map((entry, entryIndex) => entryIndex === index && (entry as InvoiceEntry).invoice.trim() === invoice ? { ...entry, date: result.invoiceDate ?? "", amount: result.invoiceAmount ?? "" } : entry) as InvoiceEntry[] & OtherEntry[]);
-    } catch { /* retain the established incomplete-row behavior on lookup failure */ }
+    }catch(error){setOcrStatus(error instanceof Error?error.message:"发票查询失败，请重试");}
   };
+  useEffect(()=>{if(pendingPaste===null)return;setPendingPaste(null);void resolveInvoice(pendingPaste);},[pendingPaste,entries,quarter]);
   const fillRecognizedInvoices = (invoiceNumbers: string[]) => {
     const invoiceEntries = entries as InvoiceEntry[];
     const existingNumbers = new Set(
@@ -2808,10 +2813,11 @@ function DifferenceDetailDrawer({
     const candidates = entries.map((entry, index) => ({ entry: entry as InvoiceEntry, index })).filter(({ entry }) => meta.invoice && hasInvoiceNumber(entry) && entry.invoice && entry.date && entry.amount !== "" && !existingInvoiceIsMatched(entry));
     if (!candidates.length || !quarter) return;
     verifyRequest.current?.abort();
+    setVerificationResults({});
     const controller = new AbortController(); verifyRequest.current = controller;
     const timer = window.setTimeout(() => {
       void Promise.all(candidates.map(async ({ entry, index }) => {
-        try { const result = await reconciliationApi.verifyLedgerInvoice(quarter, { invoiceNo: entry.invoice, invoiceDate: entry.date, amount: entry.amount }, controller.signal); return [index, result.status] as const; }
+        try { const result = await reconciliationApi.verifyLedgerInvoice(quarter, { invoiceNo: entry.invoice, invoiceDate: entry.date, amount: entry.amount, selectedRecordIds: entry.selectedRecordIds }, controller.signal); return [index, result.status] as const; }
         catch (error) { if (controller.signal.aborted) return null; return [index, error instanceof ReconciliationApiError && error.code === "LEDGER_INVOICE_NOT_FOUND" ? "not_found" : "error"] as const; }
       })).then((results) => { if (!controller.signal.aborted) setVerificationResults(Object.fromEntries(results.filter((item): item is readonly [number, "matched" | "not_found" | "error"] => item !== null))); });
     }, 400);
@@ -2837,6 +2843,12 @@ function DifferenceDetailDrawer({
         <button type="button" className="pc-difference-save" style={{ display: "none" }} disabled={saving} onClick={onSave}>{saving ? "保存中…" : "保存"}</button>
         <button type="button" aria-label="关闭差额明细" onClick={onClose}>×</button>
       </header>
+      {picker&&<InvoiceRecordPicker invoice={picker.invoice} candidates={picker.candidates} initialIds={picker.entry.selectedRecordIds} onClose={()=>setPicker(null)} onConfirm={(records,date)=>{
+        if(entries[picker.index]!==picker.entry){setPicker(null);return;}
+        const amount=records.reduce((sum,row)=>{const [w,f='']=row.invoiceAmount.replace(/^-/,'').split('.');return sum+(BigInt(w)*100n+BigInt(f.padEnd(2,'0')))*(row.invoiceAmount.startsWith('-')?-1n:1n);},0n);
+        const abs=amount<0n?-amount:amount,total=`${amount<0n?'-':''}${abs/100n}.${String(abs%100n).padStart(2,'0')}`;
+        setEntries(entries.map((entry,i)=>i===picker.index?{...entry,date,amount:total,selectedRecordIds:records.map(row=>row.id),selectedRecords:records}:entry) as InvoiceEntry[]);setPicker(null);
+      }}/>}
       <div className="drawer-tools">
         <button type="button" onClick={add}>＋ 新增一行</button>
         <button type="button" onClick={batchAdd}>▣ 批量录入</button>
@@ -2861,13 +2873,12 @@ function DifferenceDetailDrawer({
             {entries.map((entry, index) => (
               <tr key={index}>
                 <td>{index + 1}</td>
-                {meta.invoice && <><td><input type="date" value={(entry as InvoiceEntry).date} disabled={!hasInvoiceNumber(entry as InvoiceEntry)} onChange={(event) => update(index, "date", event.target.value)} /></td><td><input value={(entry as InvoiceEntry).invoice} onChange={(event) => updateInvoice(index, event.target.value)} onBlur={() => void resolveInvoice(index)} placeholder="填写发票号码" /></td></>}
+                {meta.invoice && <><td><input type="date" value={(entry as InvoiceEntry).date} disabled={!hasInvoiceNumber(entry as InvoiceEntry)} onChange={(event) => update(index, "date", event.target.value)} /></td><td><input value={(entry as InvoiceEntry).invoice} onChange={(event) => updateInvoice(index, event.target.value)} onPaste={event=>{const pasted=event.clipboardData.getData("text").trim();if(pasted){event.preventDefault();updateInvoice(index,pasted);setPendingPaste(index);}}} onBlur={() => void resolveInvoice(index)} placeholder="填写发票号码" /></td></>}
                 <td><input type="number" step="0.01" value={entry.amount} disabled={meta.invoice && !hasInvoiceNumber(entry as InvoiceEntry)} onChange={(event) => update(index, "amount", event.target.value)} placeholder="填写金额" /></td>
                 <td><div className="difference-note-with-voice"><textarea value={entry.note} disabled={meta.invoice && !hasInvoiceNumber(entry as InvoiceEntry)} onChange={(event) => update(index, "note", event.target.value)} placeholder="填写差额说明" /><VoiceInputButton value={entry.note} onChange={(value) => update(index, "note", value)} /></div></td>
-                {meta.invoice && (() => {
-                  const result = verification(entry as InvoiceEntry, index);
-                  return <td>{result && <span className={`drawer-verification ${result.kind}`}>{result.label}</span>}</td>;
-                })()}
+                {meta.invoice && <td>{verification(entry as InvoiceEntry,index) && <span className={`drawer-verification ${verification(entry as InvoiceEntry,index)!.kind}`}>{verification(entry as InvoiceEntry,index)!.label}</span>}
+                  {hasInvoiceNumber(entry as InvoiceEntry)&&<button type="button" onClick={()=>void resolveInvoice(index,true)}>选择记录</button>}
+                  {!!(entry as InvoiceEntry).selectedRecords?.length&&<details className="invoice-selected-details"><summary>已选 {(entry as InvoiceEntry).selectedRecords!.length} 条，合计 {selectedInvoiceTotal((entry as InvoiceEntry).selectedRecords!)} 元</summary><ul>{(entry as InvoiceEntry).selectedRecords!.map(row=><li key={row.id}>{row.invoiceDate} · {row.invoiceAmount} 元 · {row.id}</li>)}</ul></details>}</td>}
                 {!meta.invoice && <td className="drawer-attachment">{(() => {
                   const other = entry as OtherEntry;
                   const imageUrl = other.previewUrl || (other.image && !other.removeImage ? differenceAttachmentApi.url(other.image) : '');
@@ -3042,7 +3053,7 @@ function InvoiceGroup({
     if (!quarter || !candidates.length) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => void Promise.all(candidates.map(async ({ entry, index }) => {
-      try { const result = await reconciliationApi.verifyLedgerInvoice(quarter, { invoiceNo: entry.invoice, invoiceDate: entry.date, amount: entry.amount }, controller.signal); return [index, result.status] as const; }
+      try { const result = await reconciliationApi.verifyLedgerInvoice(quarter, { invoiceNo: entry.invoice, invoiceDate: entry.date, amount: entry.amount, selectedRecordIds: entry.selectedRecordIds }, controller.signal); return [index, result.status] as const; }
       catch (error) { return [index, error instanceof ReconciliationApiError && error.code === "LEDGER_INVOICE_NOT_FOUND" ? "not_found" : "error"] as const; }
     })).then((results) => { if (!controller.signal.aborted) setVerificationResults(Object.fromEntries(results)); }), 400);
     return () => { window.clearTimeout(timer); controller.abort(); };

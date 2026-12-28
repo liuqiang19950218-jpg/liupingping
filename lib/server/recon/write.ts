@@ -200,11 +200,11 @@ async function resolveDifferenceItemInQuarter(
   client: { query: (sql: string, params?: unknown[]) => Promise<{ rowCount: number | null; rows: Row[] }> },
   quarterCode: string,
   itemId: string,
-): Promise<{ id: string; reconciliationId: string; invoiceNo: string | null; invoiceDate: string | null; category: string; differenceAmount: string | null; verificationStatus: string }> {
+): Promise<{ id: string; reconciliationId: string; invoiceNo: string | null; invoiceDate: string | null; category: string; differenceAmount: string | null; verificationStatus: string; ledgerSelection?: {recordIds: string[]; records: unknown[]} }> {
   const res = await client.query(
     `SELECT d.id, d.reconciliation_id::text, d.invoice_no,
             to_char(d.invoice_date, 'YYYY-MM-DD') AS invoice_date,
-            d.category, d.difference_amount::text AS difference_amount, d.verification_status,
+            d.category, d.difference_amount::text AS difference_amount, d.verification_status, d.source_payload,
             q.code AS quarter_code
      FROM recon.difference_items d
      JOIN recon.reconciliations r ON r.id = d.reconciliation_id
@@ -223,6 +223,7 @@ async function resolveDifferenceItemInQuarter(
     category: row.category as string,
     differenceAmount: (row.difference_amount as string | null) ?? null,
     verificationStatus: row.verification_status as string,
+    ledgerSelection: (row.source_payload as {ledger_selection?: {recordIds:string[];records:unknown[]}} | undefined)?.ledger_selection,
   };
 }
 
@@ -449,7 +450,8 @@ export async function enforceLedgerVerification(
   invoiceNo: string | null,
   invoiceDate: string | null,
   amount: string | null,
-): Promise<{ verificationStatus: string; matchedDatasetType: string | null; matchedDatasetId: string | null }> {
+  selectedRecordIds?: unknown,
+): Promise<{ ledgerSelection?: {recordIds: string[]; records: unknown[]}; verificationStatus: string; matchedDatasetType: string | null; matchedDatasetId: string | null }> {
   // 无发票类别 (other) is not applicable.
   if (!LEDGER_VERIFICATION_CATEGORIES.has(category)) {
     return { verificationStatus: "not_applicable", matchedDatasetType: null, matchedDatasetId: null };
@@ -466,6 +468,7 @@ export async function enforceLedgerVerification(
     invoiceNo,
     invoiceDate,
     amount,
+    selectedRecordIds,
   });
   if (!result.matched) {
     throw conflict(
@@ -474,6 +477,7 @@ export async function enforceLedgerVerification(
   }
   return {
     verificationStatus: "matched",
+    ledgerSelection: {recordIds: (result.selectedRecords ?? []).map(row => row.id), records: result.selectedRecords ?? []},
     matchedDatasetType: result.matchedDatasetType,
     matchedDatasetId: result.matchedDatasetId,
   };
@@ -501,6 +505,7 @@ function toDifferenceItemResource(row: Row) {
     differenceAmount: (row.difference_amount as string | null) ?? null,
     differenceDescription: (row.difference_description as string | null) ?? null,
     verificationStatus: row.verification_status as string,
+    ledgerSelection: (row.source_payload as {ledger_selection?: {recordIds:string[];records:unknown[]}} | undefined)?.ledger_selection,
     attachmentKeys: Array.isArray(row.attachment_keys)
       ? (row.attachment_keys as unknown[]).filter((k) => typeof k === "string")
       : [],
@@ -537,6 +542,7 @@ export async function createDifferenceItem(
       invoiceNo,
       invoiceDate,
       amount,
+      input.selectedRecordIds,
     );
     const verificationStatus = enforced.verificationStatus;
     const attachmentKeys = normalizeAttachmentKeys(input.attachmentKeys);
@@ -545,13 +551,13 @@ export async function createDifferenceItem(
     const res = await client.query(
       `INSERT INTO recon.difference_items
         (reconciliation_id, category, invoice_no, invoice_date, difference_amount,
-         difference_description, verification_status, attachment_keys, created_by_account_id, data_source)
-       VALUES ($1, $2, $3, $4, $5::numeric, $6, $7, $8::jsonb, $9, $10)
+         difference_description, verification_status, attachment_keys, created_by_account_id, data_source, source_payload)
+       VALUES ($1, $2, $3, $4, $5::numeric, $6, $7, $8::jsonb, $9, $10, $11::jsonb)
        RETURNING id::text, category, invoice_no,
          to_char(invoice_date, 'YYYY-MM-DD') AS invoice_date,
          difference_amount::text, difference_description, verification_status,
-         attachment_keys`,
-      [ref.id, category, invoiceNo, invoiceDate, amount, description, verificationStatus, JSON.stringify(attachmentKeys), auth.accountId, creationSource(auth)],
+         attachment_keys, source_payload`,
+      [ref.id, category, invoiceNo, invoiceDate, amount, description, verificationStatus, JSON.stringify(attachmentKeys), auth.accountId, creationSource(auth), JSON.stringify(enforced.ledgerSelection ? {ledger_selection:enforced.ledgerSelection} : {})],
     );
     return toDifferenceItemResource(res.rows[0]);
   });
@@ -616,20 +622,23 @@ export async function updateDifferenceItem(
     }
     // The row is locked above. Trust only its stored matched status when the
     // normalized invoice identity and category are unchanged.
-    const preserveMatched = LEDGER_VERIFICATION_CATEGORIES.has(nextCategory) &&
+    const preserveMatched = !("selectedRecordIds" in input) && !item.ledgerSelection && LEDGER_VERIFICATION_CATEGORIES.has(nextCategory) &&
       preserveMatchedInvoice(item, {
         category: nextCategory, invoiceNo: nextInvoiceNo,
         invoiceDate: nextInvoiceDate, differenceAmount: nextAmount,
       });
-    if (verificationFieldsChanged || "verificationStatus" in input) {
+    if (verificationFieldsChanged || "verificationStatus" in input || "selectedRecordIds" in input || item.ledgerSelection) {
       if ("verificationStatus" in input) normalizeVerificationStatus(input.verificationStatus);
       if (preserveMatched) {
         pushSet("verification_status", item.verificationStatus);
       } else {
         const enforced = await enforceLedgerVerification(
           client, quarterCode, nextCategory, nextInvoiceNo, nextInvoiceDate, nextAmount,
+          "selectedRecordIds" in input ? input.selectedRecordIds : item.ledgerSelection?.recordIds,
         );
         pushSet("verification_status", enforced.verificationStatus);
+        sets.push(`source_payload = jsonb_set(coalesce(source_payload, '{}'::jsonb), '{ledger_selection}', $${i++}::jsonb)`);
+        params.push(JSON.stringify(enforced.ledgerSelection ?? null));
       }
     }
     if ("attachmentKeys" in input) {
@@ -646,7 +655,7 @@ export async function updateDifferenceItem(
       `UPDATE recon.difference_items SET ${sets.join(", ")} WHERE id = $${i} ` +
       `RETURNING id::text, category, invoice_no, ` +
       `to_char(invoice_date, 'YYYY-MM-DD') AS invoice_date, difference_amount::text, ` +
-      `difference_description, verification_status, attachment_keys`;
+      `difference_description, verification_status, attachment_keys, source_payload`;
     const res = await client.query(sql, params);
     return toDifferenceItemResource(res.rows[0]);
   });

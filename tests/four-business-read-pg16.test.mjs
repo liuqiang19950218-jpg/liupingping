@@ -71,8 +71,8 @@ test("PG16 missing status uses original balance rule, keeps Q1, isolates regions
       ('partial','transit','',50,null),
       ('partial','transit','deleted',50,now())`);
     await client.query(`
-      CREATE TABLE recon.ledger_datasets(id text, dataset_type text, quarter_id text, is_active boolean, source_payload jsonb DEFAULT '{}', imported_at timestamptz DEFAULT now());
-      CREATE TABLE recon.ledger_verification_entries(id bigint GENERATED ALWAYS AS IDENTITY, source_row_key text, dataset_id text, invoice_no_normalized text, invoice_date date, invoice_amount numeric, source_payload jsonb DEFAULT '{}');
+      CREATE TABLE recon.ledger_datasets(id text, dataset_type text, quarter_id text, is_active boolean, source_payload jsonb DEFAULT '{}', source_file_name text, imported_at timestamptz DEFAULT now());
+      CREATE TABLE recon.ledger_verification_entries(id uuid DEFAULT gen_random_uuid(), source_row_key text, dataset_id text, invoice_no_normalized text, invoice_date date, invoice_amount numeric, source_payload jsonb DEFAULT '{}');
       INSERT INTO recon.ledger_datasets(id,dataset_type,quarter_id,is_active) VALUES('h','HISTORICAL_BASE',null,true),('q2','CURRENT_YEAR_QUARTER','q2',true),('q1','CURRENT_YEAR_QUARTER','q1',true),('old','HISTORICAL_BASE',null,false);
       INSERT INTO recon.ledger_verification_entries(dataset_id,invoice_no_normalized,invoice_date,invoice_amount,source_payload) VALUES
         ('h','A','2026-04-02',100,'{"sourceOrdinal":0}'),('h','A','2026-04-01',50,'{"sourceOrdinal":1}'),
@@ -95,36 +95,38 @@ test("PG16 missing status uses original balance rule, keeps Q1, isolates regions
         await client.query("INSERT INTO recon.ledger_verification_entries(dataset_id,invoice_no_normalized,invoice_date,invoice_amount,source_payload) VALUES('q2',$1,$2,$3,$4)", [entry.no, day, amount, {sourceOrdinal:index}]);
       }
       const [resolvedInvoice] = await resolveLedgerInvoices(client,"2026-Q2",[entry.no]);
-      assert.equal(resolvedInvoice.invoiceDate,"2026-05-10",`${entry.no}: first source date, not earliest date`);
-      assert.equal(Number(resolvedInvoice.invoiceAmount),entry.total,`${entry.no}: all ${entry.amounts.length} rows contribute`);
-      const verification = await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:entry.no,invoiceDate:"2026-05-10",amount:entry.total});
+      assert.equal(resolvedInvoice.invoiceDate,null);
+      assert.equal(resolvedInvoice.candidates.length,entry.amounts.length);
+      assert.equal(resolvedInvoice.invoiceAmount,null);
+      const selectedRecordIds=resolvedInvoice.candidates.map(row=>row.id);
+      const verification = await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:entry.no,invoiceDate:"2026-05-10",amount:entry.total,selectedRecordIds});
       assert.equal(verification.matched,true);
       assert.equal(verification.matchCount,entry.amounts.length);
-      assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:entry.no,invoiceDate:"2026-05-10",amount:entry.total+1})).matched,false);
+      await assert.rejects(verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:entry.no,invoiceDate:"2026-05-10",amount:entry.total+1,selectedRecordIds}),error=>error.status===409);
     }
     assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"MISSING",invoiceDate:"2026-05-10",amount:1})).matched,false);
-    assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"MIXED",invoiceDate:"2026-05-01",amount:150})).matched,false);
+    await assert.rejects(verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"MIXED",invoiceDate:"2026-05-01",amount:150}),error=>error.status===409);
     await client.query("INSERT INTO recon.ledger_verification_entries(dataset_id,invoice_no_normalized,invoice_date,invoice_amount) VALUES('h','NO-ORDER','2026-05-10',100),('h','NO-ORDER','2026-05-01',200)");
     const [unknownOrder] = await resolveLedgerInvoices(client,"2026-Q2",["NO-ORDER"]);
     assert.equal(unknownOrder.status,"ambiguous");
     assert.equal(unknownOrder.invoiceDate,null,"legacy source order cannot be invented");
-    assert.equal(Number(unknownOrder.invoiceAmount),300);
+    assert.equal(unknownOrder.invoiceAmount,null);
     await client.query("INSERT INTO recon.ledger_verification_entries(dataset_id,invoice_no_normalized,invoice_date,invoice_amount,source_payload) VALUES('h','CROSS-ORDER','2026-05-10',100,'{\"sourceOrdinal\":0}'),('q2','CROSS-ORDER','2026-05-01',200,'{\"sourceOrdinal\":0}')");
     await client.query("UPDATE recon.ledger_verification_entries SET source_payload=source_payload || jsonb_build_object('sourceFileSha256',repeat('a',64),'sourceSheet',dataset_id,'sourceRowNumber',id) WHERE invoice_no_normalized='CROSS-ORDER'");
     const [crossOrder] = await resolveLedgerInvoices(client,"2026-Q2",["CROSS-ORDER"]);
     assert.equal(crossOrder.status,"ambiguous","dataset import time is not original source order");
-    assert.equal(Number(crossOrder.invoiceAmount),300);
+    assert.equal(crossOrder.invoiceAmount,null);
     await client.query("DELETE FROM recon.ledger_verification_entries WHERE invoice_no_normalized=ANY($1::text[])", [[...cases.map(row=>row.no),"NO-ORDER","CROSS-ORDER"]]);
     await client.query("UPDATE recon.ledger_verification_entries SET source_payload=source_payload || jsonb_build_object('sourceFileSha256',repeat('a',64),'sourceSheet',dataset_id,'sourceRowNumber',id) WHERE invoice_no_normalized IN ('A','CROSS-ORDER')");
     const resolved = await resolveLedgerInvoices(client, "2026-Q2", ["A","SINGLE","SIGNED","MISSING"]);
     assert.deepEqual(resolved.map(row => [row.status,row.invoiceDate,Number(row.invoiceAmount)]), [
-      ["resolved","2026-04-02",250],["resolved","2026-05-01",12.34],
-      ["resolved","2026-05-01",80],["not_found",null,0],
+      ["ambiguous",null,0],["resolved","2026-05-01",12.34],
+      ["ambiguous",null,0],["not_found",null,0],
     ]);
-    assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"A",invoiceDate:"2026-04-02",amount:"250"})).matched,true);
+    assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"A",invoiceDate:"2026-04-02",amount:"250",selectedRecordIds:resolved[0].candidates.map(row=>row.id)})).matched,true);
     assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"SINGLE",invoiceDate:"2026-05-01",amount:"12.34"})).matched,true);
-    assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"A",invoiceDate:"2026-04-02",amount:"100"})).matched,false);
-    assert.equal((await verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"A",invoiceDate:"2026-04-02",amount:"150"})).matched,false);
+    await assert.rejects(verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"A",invoiceDate:"2026-04-02",amount:"100"}),error=>error.status===409);
+    await assert.rejects(verifyLedgerInvoice(client,"2026-Q2",{invoiceNo:"A",invoiceDate:"2026-04-02",amount:"150"}),error=>error.status===409);
     assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.ledger_verification_entries")).rows[0].n,8);
 
     await client.query(`
@@ -140,6 +142,7 @@ test("PG16 missing status uses original balance rule, keeps Q1, isolates regions
         ADD attachment_keys jsonb DEFAULT '[]',
         ADD created_by_account_id text,
         ADD data_source text,
+        ADD source_payload jsonb DEFAULT '{}',
         ADD updated_at timestamptz,
         ADD version int DEFAULT 1;
     `);
@@ -157,10 +160,10 @@ test("PG16 missing status uses original balance rule, keeps Q1, isolates regions
     }
     const createBody={category:"transit",invoiceNo:"A",invoiceDate:"2026-04-02",differenceAmount:"100.00"};
     await assert.rejects(createDifferenceItem(auth,"2026-Q2","explained",createBody),error=>error.status===409);
-    assert.equal((await createDifferenceItem(auth,"2026-Q2","explained",{...createBody,invoiceDate:"2026-04-02",differenceAmount:"250.00"})).verificationStatus,"matched");
+    assert.equal((await createDifferenceItem(auth,"2026-Q2","explained",{...createBody,invoiceDate:"2026-04-02",differenceAmount:"250.00",selectedRecordIds:resolved[0].candidates.map(row=>row.id)})).verificationStatus,"matched");
     await client.query("INSERT INTO recon.difference_items(id,reconciliation_id,category,invoice_no,invoice_date,difference_amount,verification_status) VALUES('pending','explained','transit','A','2026-04-02',100,'pending')");
     await assert.rejects(updateDifferenceItem(auth,"2026-Q2","explained","pending",{verificationStatus:"matched"}),error=>error.status===409);
-    assert.equal((await updateDifferenceItem(auth,"2026-Q2","explained","legacy-0",{invoiceDate:"2026-04-02",differenceAmount:"250.00"})).verificationStatus,"matched");
+    assert.equal((await updateDifferenceItem(auth,"2026-Q2","explained","legacy-0",{invoiceDate:"2026-04-02",differenceAmount:"250.00",selectedRecordIds:resolved[0].candidates.map(row=>row.id)})).verificationStatus,"matched");
     await assert.rejects(updateDifferenceItem(auth,"2026-Q2","explained","legacy-0",{invoiceDate:"2026-04-02",differenceAmount:"100.00"}),error=>error.status===409);
     assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.difference_items WHERE id LIKE 'legacy-%' AND verification_status='matched'")).rows[0].n,20);
     assert.equal((await client.query("SELECT count(*)::int AS n FROM recon.ledger_verification_entries")).rows[0].n,8);
