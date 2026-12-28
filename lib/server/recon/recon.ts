@@ -59,6 +59,7 @@ export type DifferenceItemRead = {
   differenceDescription: string | null;
   verificationStatus: string;
   attachmentKeys: string[];
+  ledgerSelection?: {recordIds: string[]; records: import("../ledger/record-identity").LedgerCandidate[]};
 };
 
 export type FollowupEventRead = {
@@ -302,7 +303,7 @@ export async function getDifferenceItems(reconciliationId: string, scope: Region
               d.difference_amount::text,
               d.difference_description,
               d.verification_status,
-              d.attachment_keys
+              d.source_payload, d.attachment_keys
        FROM recon.difference_items d JOIN recon.reconciliations r ON r.id=d.reconciliation_id JOIN recon.customers c ON c.id=r.customer_id LEFT JOIN recon.regions reg ON reg.id=c.region_id
        WHERE d.reconciliation_id = $1 AND d.deleted_at IS NULL AND ${filter.sql}
        ORDER BY d.created_at ASC, d.id ASC`,
@@ -316,6 +317,7 @@ export async function getDifferenceItems(reconciliationId: string, scope: Region
       differenceAmount: row.difference_amount ?? null,
       differenceDescription: row.difference_description ?? null,
       verificationStatus: row.verification_status,
+      ledgerSelection: row.source_payload?.ledger_selection,
       attachmentKeys: Array.isArray(row.attachment_keys)
         ? (row.attachment_keys as unknown[]).filter((k) => typeof k === "string")
         : [],
@@ -434,6 +436,7 @@ export type QuarterDifferenceItemRead = {
   differenceDescription: string | null;
   verificationStatus: string;
   attachmentKeys: string[];
+  ledgerSelection?: {recordIds: string[]; records: import("../ledger/record-identity").LedgerCandidate[]};
 };
 
 export type QuarterFollowupEventRead = {
@@ -469,7 +472,7 @@ export async function getDifferenceItemsByQuarter(code: string, scope: RegionSco
               d.difference_amount::text,
               d.difference_description,
               d.verification_status,
-              d.attachment_keys,
+              d.source_payload, d.attachment_keys,
               r.id::text AS reconciliation_id,
               q.code AS quarter_code
        FROM recon.difference_items d
@@ -489,6 +492,7 @@ export async function getDifferenceItemsByQuarter(code: string, scope: RegionSco
       differenceAmount: row.difference_amount ?? null,
       differenceDescription: row.difference_description ?? null,
       verificationStatus: row.verification_status,
+      ledgerSelection: row.source_payload?.ledger_selection,
       attachmentKeys: Array.isArray(row.attachment_keys)
         ? (row.attachment_keys as unknown[]).filter((k) => typeof k === "string")
         : [],

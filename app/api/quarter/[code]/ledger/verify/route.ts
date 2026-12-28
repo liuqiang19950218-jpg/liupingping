@@ -29,6 +29,7 @@ export async function POST(request: Request, context: RouteContext) {
         invoiceNo: body.invoiceNo,
         invoiceDate: body.invoiceDate,
         amount: body.amount,
+        selectedRecordIds: body.selectedRecordIds,
       }),
     );
     return Response.json(result, { headers: corsHeaders });

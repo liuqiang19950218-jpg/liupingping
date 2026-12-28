@@ -47,7 +47,7 @@ registerHooks({
         if(sql.includes("SELECT reg.name AS region")) return {rows:[{region:params[0]}],rowCount:1};
         if(sql.includes("ledger_verification_entries")) {
           const no = Array.isArray(params[0]) ? params[0][0] : params[0];
-          const rows = no === "12345678" ? [{invoice_no_normalized:no, invoice_date:"2026-04-01",invoice_amount:"100.00",dataset_type:"CURRENT_YEAR_QUARTER",dataset_id:"fixture"}] : [];
+          const rows = no === "12345678" ? [{id:"00000000-0000-4000-8000-000000000001",invoiceNumber:no, invoiceDate:"2026-04-01",invoiceAmount:"100.00",datasetType:"CURRENT_YEAR_QUARTER",datasetId:"fixture"}] : [];
           return {rows,rowCount:rows.length};
         }
         throw new Error("Unexpected SQL: " + sql);

@@ -65,7 +65,7 @@ function differenceFixture({ matched = true, category = "returned_invoice", veri
     if (sql.includes("FROM recon.difference_items d")) return rows([{ id: itemId, reconciliation_id: reconciliationId, invoice_no: state.invoiceNo, invoice_date: state.invoiceDate, category: state.category, difference_amount: state.amount, verification_status: state.verificationStatus, quarter_code: "2026-Q1" }]);
     if (sql.includes("FROM recon.reconciliations r") && sql.includes("r.company_receivable::text")) return rows([{ id: reconciliationId, quarter_id: reconciliationId, quarter_code: "2026-Q1", company_receivable: "100.00" }]);
     if (sql.includes("FROM recon.quarters WHERE code")) return rows([{ id: reconciliationId }]);
-    if (sql.includes("FROM recon.ledger_verification_entries e")) return rows(matched ? [{ entry_id: itemId, source_row_key: "test-source", source_payload: {}, dataset_source_payload: {}, invoice_no_normalized: ledger.invoiceNo ?? state.invoiceNo, invoice_date: ledger.invoiceDate ?? state.invoiceDate, invoice_amount: ledger.differenceAmount ?? state.amount, dataset_type: "HISTORICAL_BASE", dataset_id: reconciliationId }] : []);
+    if (sql.includes("FROM recon.ledger_verification_entries e")) return rows(matched ? [{ id: itemId, source_row_key: "test-source", source_payload: {}, dataset_source_payload: {}, invoiceNumber: ledger.invoiceNo ?? state.invoiceNo, invoiceDate: ledger.invoiceDate ?? state.invoiceDate, invoiceAmount: ledger.differenceAmount ?? state.amount, datasetType: "HISTORICAL_BASE", datasetId: reconciliationId }] : []);
     if (sql.startsWith("INSERT INTO recon.difference_items")) return rows([{ id: itemId, category: params[1], invoice_no: params[2], invoice_date: params[3], difference_amount: params[4], difference_description: params[5], verification_status: params[6], attachment_keys: [] }]);
     if (sql.startsWith("UPDATE recon.difference_items SET")) {
       const set = sql.split(" WHERE id = ")[0];
@@ -147,7 +147,7 @@ function transferFixture({ matched = true, category = "returned_invoice", batch 
     if (sql.includes("FROM recon.ledger_verification_entries e")) {
       const found = typeof matched === "function" ? matched(params) : matched;
       const source = sourceItems.find(item => item.invoice_no === params[0][0]);
-      return rows(found && source ? [{ entry_id: source.id, source_row_key: "test-transfer-source", source_payload: {}, dataset_source_payload: {}, invoice_no_normalized: source.invoice_no, invoice_date: source.invoice_date, invoice_amount: source.difference_amount, dataset_type: "CURRENT_YEAR_QUARTER", dataset_id: reconciliationId }] : []);
+      return rows(found && source ? [{ id: source.id, source_row_key: "test-transfer-source", source_payload: {}, dataset_source_payload: {}, invoiceNumber: source.invoice_no, invoiceDate: source.invoice_date, invoiceAmount: source.difference_amount, datasetType: "CURRENT_YEAR_QUARTER", datasetId: reconciliationId }] : []);
     }
     if (sql.startsWith("INSERT INTO recon.difference_items")) {
       pending.push({ sql, params });

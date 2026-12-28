@@ -1,3 +1,5 @@
+import type { LedgerCandidate } from "../server/ledger/record-identity";
+export type { LedgerCandidate } from "../server/ledger/record-identity";
 import type { GlobalDisplay } from "../dashboard-display";
 import type { DashboardCustomerLists } from "../dashboard-customer-lists";
 /** Browser client for the same-origin reconciliation runtime API. */
@@ -21,6 +23,8 @@ export type DifferenceItem = {
   invoiceNo: string | null; invoiceDate: string | null; differenceAmount: string | null;
   differenceDescription: string | null; verificationStatus: "not_applicable" | "pending" | "matched" | "mismatched";
   attachmentKeys: string[];
+  ledgerSelection?: {recordIds: string[]; records: LedgerCandidate[]};
+  selectedRecordIds?: string[];
 };
 export type PreviousQuarterTransferCandidate = { id: string; sequence: string | null; region: string | null; timepoint: string | null; companyReceivable: string | null; customerBookAmount: string | null; accountSet: string; matchMode: "EXACT_ACCOUNT_SET" | "EQUIVALENT_ACCOUNT_SET" };
 export type PreviousQuarterTransferItem = Pick<DifferenceItem, "id" | "category" | "invoiceNo" | "invoiceDate" | "differenceAmount" | "differenceDescription"> & { transferStatus: "AVAILABLE" | "ALREADY_TRANSFERRED" | "CURRENT_INVOICE_EXISTS" };
@@ -58,7 +62,7 @@ export type LedgerVerificationResult = {
   invoiceAmount: string | null;
   matchCount: number;
 };
-export type LedgerInvoiceResolution = { invoiceNumber: string; status: "resolved" | "ambiguous" | "not_found"; invoiceDate: string | null; invoiceAmount: string | null; candidateDates: string[] };
+export type LedgerInvoiceResolution = { invoiceNumber: string; status: "resolved" | "ambiguous" | "not_found"; invoiceDate: string | null; invoiceAmount: string | null; candidateDates: string[]; candidates: LedgerCandidate[] };
 export type QuarterLedgerImportResult = {
   quarter: string;
   status: "IMPORTED";
@@ -94,6 +98,8 @@ export type QuarterDifferenceItem = {
   differenceDescription: string | null;
   verificationStatus: "not_applicable" | "pending" | "matched" | "mismatched";
   attachmentKeys: string[];
+  ledgerSelection?: {recordIds: string[]; records: LedgerCandidate[]};
+  selectedRecordIds?: string[];
 };
 export type QuarterFollowupEvent = {
   id: string;
@@ -251,7 +257,7 @@ export const reconciliationApi = {
   listQuarterDifferenceItems: (quarter: string, signal?: AbortSignal, purpose: ReadPurpose = "dashboard") => request<{ quarter: string; count: number; items: QuarterDifferenceItem[] }>(purposePath(quarter,purpose,"difference-items"), {}, signal),
   listQuarterFollowups: (quarter: string, signal?: AbortSignal, purpose: ReadPurpose = "dashboard") => request<{ quarter: string; count: number; eventCount: number; items: QuarterFollowupItem[] }>(purpose === "dashboard" ? `/api/quarter/${encodeURIComponent(quarter)}/dashboard-followups` : purposePath(quarter,purpose,"followups"), {}, signal),
   getSpdDashboard: (quarter: string, signal?: AbortSignal, purpose: ReadPurpose = "dashboard") => request<SpdDashboardData>(purposePath(quarter,purpose,"spd-dashboard"), {}, signal),
-  verifyLedgerInvoice: (quarter: string, body: { invoiceNo?: string; invoiceDate?: string; amount?: string }, signal?: AbortSignal) => request<LedgerVerificationResult>(`/api/quarter/${encodeURIComponent(quarter)}/ledger/verify`, { method: "POST", body: JSON.stringify(body) }, signal),
+  verifyLedgerInvoice: (quarter: string, body: { invoiceNo?: string; invoiceDate?: string; amount?: string; selectedRecordIds?: string[] }, signal?: AbortSignal) => request<LedgerVerificationResult>(`/api/quarter/${encodeURIComponent(quarter)}/ledger/verify`, { method: "POST", body: JSON.stringify(body) }, signal),
   resolveLedgerInvoices: (quarter: string, invoiceNumbers: string[], signal?: AbortSignal) => request<{ results: LedgerInvoiceResolution[] }>(`/api/quarter/${encodeURIComponent(quarter)}/ledger/resolve`, { method: "POST", body: JSON.stringify({ invoiceNumbers }) }, signal),
   importQuarterLedger: (quarter: string, body: { sourceFiles: LedgerSourceFileInput[] }) => request<QuarterLedgerImportResult>(`/api/quarter/${encodeURIComponent(quarter)}/ledger/import`, { method: "POST", body: JSON.stringify(body) }),
   upsertMaterialStatus: (quarter: string, body: Omit<MaterialStatus, "id">, id?: string) => request(id ? `${base(quarter, id)}/material-status` : `/api/quarter/${encodeURIComponent(quarter)}/material-status`, { method: id ? "POST" : "PUT", body: JSON.stringify(body) }),

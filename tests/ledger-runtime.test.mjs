@@ -217,7 +217,7 @@ test("PostgreSQL frontend ledger path posts quarter-scoped import and on-demand 
   const page = await readFile(new URL("../app/QuarterlyReconciliation.tsx", import.meta.url), "utf8");
   assert.match(page, /readLedgerSourceFiles/);
   assert.match(page, /importQuarterLedger\(quarterCode, \{ sourceFiles \}\)/);
-  assert.match(page, /verifyLedgerInvoice\(quarter, \{ invoiceNo: entry\.invoice, invoiceDate: entry\.date, amount: entry\.amount \}/);
+  assert.match(page, /verifyLedgerInvoice\(quarter, \{ invoiceNo: entry\.invoice, invoiceDate: entry\.date, amount: entry\.amount, selectedRecordIds: entry\.selectedRecordIds \}/);
   assert.match(page, /LEDGER_QUARTER_DATA_ALREADY_EXISTS/);
   assert.match(page, /setTimeout\(.*400/s);
   // The runtime no longer fetches the 32万-row browser JSON or reads/writes the
