@@ -179,6 +179,14 @@ test('PG16 explicit invoice selection, actual HTTP save/verify and PC/phone acce
       await input.evaluate((element,value)=>{const data=new DataTransfer();data.setData('text/plain',value);element.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));},invoice);
       const picker=page.getByRole('dialog',{name:'选择发票记录',exact:true});await picker.waitFor();
       assert.equal(await picker.getByRole('checkbox').count(),3);assert.equal(await picker.getByRole('button',{name:'确认选择',exact:true}).isDisabled(),true);
+      assert.deepEqual(await picker.locator('.invoice-picker-amount').allTextContents(),['1800.00 元','1500.00 元','300.00 元']);
+      await picker.getByRole('checkbox').nth(0).check();
+      const chosenRequest=page.waitForRequest(request=>request.url().endsWith('/ledger/verify')&&request.method()==='POST'&&request.postDataJSON().invoiceNo===invoice&&request.postDataJSON().amount==='1800.00');
+      await picker.getByRole('button',{name:'确认选择',exact:true}).click();
+      assert.deepEqual((await chosenRequest).postDataJSON().selectedRecordIds,legacy.candidates.filter(row=>row.invoiceAmount==='1800.00').map(row=>row.id));
+      await page.locator('.difference-detail-drawer').getByRole('button',{name:'选择记录',exact:true}).first().click();await picker.waitFor();
+      assert.equal(await picker.getByRole('checkbox').nth(0).isChecked(),true);
+
       await picker.getByRole('button',{name:'全选',exact:true}).click();await picker.getByRole('status').filter({hasText:'3600.00'}).waitFor();
       await picker.getByRole('button',{name:'取消全选',exact:true}).click();assert.equal(await picker.getByRole('button',{name:'确认选择',exact:true}).isDisabled(),true);
       await picker.getByRole('button',{name:'全选',exact:true}).click();
