@@ -1,5 +1,6 @@
 /* Phone-only presentation for the current-quarter reconciliation workflow.
  * The desktop table and its existing business flow remain untouched. */
+.mobile-reconciliation-export { display: none; }
 @media (max-width: 760px) {
   .reconciliation-page .work-content { background: #f5f7fb; }
   .reconciliation-page .detail-table-tool { width: 100%; margin: 0; padding: 0 12px 86px; }
@@ -9,6 +10,7 @@
     border: 1px solid #e1e9f3; border-radius: 14px; background: #fff; box-shadow: 0 2px 10px rgb(28 55 91 / 5%); color: #172b4d;
   }
   .reconciliation-page .detail-table-tool .local-toolbar { display: none; }
+  .reconciliation-page .mobile-reconciliation-export { display: block; box-sizing: border-box; width: 100%; min-height: 44px; margin: 0 0 12px; border: 1px solid #1677ff; border-radius: 10px; background: #1677ff; color: #fff; font-size: 14px; font-weight: 700; }
   .reconciliation-page .quarter-archive-control { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; margin: 0 0 12px; padding: 14px; }
   .reconciliation-page .quarter-archive-control::before { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: #edf5ff; color: #1677ff; font-size: 23px; content: "▣"; }
   .reconciliation-page .quarter-archive-control label { display: grid; gap: 5px; color: #62748c; font-size: 13px; }

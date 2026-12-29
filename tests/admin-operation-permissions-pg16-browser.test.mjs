@@ -146,7 +146,7 @@ test('PG16 administrator-only operations: authenticated 403 and PC/mobile role m
       await page.screenshot({path:path.join(evidence,`fields-${accountId}-${width}.png`),fullPage:true});
       await page.locator('.sales-modal').getByRole('button',{name:/关闭/}).first().click();
       await page.evaluate(()=>{const create=URL.createObjectURL.bind(URL);URL.createObjectURL=blob=>{window.__reconciliationExportBlob=blob;return create(blob);};});
-      await page.locator('.toolbar-actions .export-button').click();
+      await page.locator(width<761?'.mobile-reconciliation-export':'.toolbar-actions .export-button').click();
       const bytes=await page.evaluate(async()=>{const blob=window.__reconciliationExportBlob;if(!blob)throw new Error('XLSX export did not create a file Blob');return Array.from(new Uint8Array(await blob.arrayBuffer()));});
       const workbook=XLSX.read(Uint8Array.from(bytes),{type:'array'});
       const exported=XLSX.utils.sheet_to_json(workbook.Sheets['本季度对账明细'],{header:1});

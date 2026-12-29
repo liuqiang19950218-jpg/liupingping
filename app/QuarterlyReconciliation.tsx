@@ -1730,6 +1730,11 @@ export function QuarterlyReconciliation({
             </div>
           )}
         </div>
+        {mode !== "import" && (
+          <button className="mobile-reconciliation-export" type="button" onClick={exportTable} disabled={!sheet}>
+            导出明细
+          </button>
+        )}
         {(mode === "import" ? postgresQuarters : archivedQuarters).length > 0 && (
           <div className="quarter-archive-control">
             <label>
