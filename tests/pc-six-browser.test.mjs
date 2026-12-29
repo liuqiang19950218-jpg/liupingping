@@ -72,7 +72,7 @@ const startTestServer = async (port, stateDirectory, serverRoot = root) => {
   // module URLs are intentionally different from the shipped application.
   // `stateDirectory` is a per-test temporary Miniflare location; browser API
   // calls are intercepted below, so no real business database is contacted.
-  const child = spawn(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "dev", "--config", "dist/server/wrangler.json", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", stateDirectory], { cwd: serverRoot, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "dev", "--config", "dist/server/wrangler.json", "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(await freePort()), "--persist-to", stateDirectory], { cwd: serverRoot, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   child.stdout.on("data", (chunk) => { output += chunk; }); child.stderr.on("data", (chunk) => { output += chunk; });
   let spawnError;
