@@ -145,8 +145,10 @@ test('PG16 administrator-only operations: authenticated 403 and PC/mobile role m
       assert.equal(await page.locator('.local-table thead').getByText('解决方案',{exact:true}).count(),isAdmin?1:0);
       await page.screenshot({path:path.join(evidence,`fields-${accountId}-${width}.png`),fullPage:true});
       await page.locator('.sales-modal').getByRole('button',{name:/关闭/}).first().click();
-      const downloadPromise=page.waitForEvent('download');await page.getByRole('button',{name:'导出',exact:true}).first().click();
-      const download=await downloadPromise;const workbook=XLSX.read(await readFile(await download.path()),{type:'buffer'});
+      await page.evaluate(()=>{const create=URL.createObjectURL.bind(URL);URL.createObjectURL=blob=>{window.__reconciliationExportBlob=blob;return create(blob);};});
+      await page.locator('.toolbar-actions .export-button').click();
+      const bytes=await page.evaluate(async()=>{const blob=window.__reconciliationExportBlob;if(!blob)throw new Error('XLSX export did not create a file Blob');return Array.from(new Uint8Array(await blob.arrayBuffer()));});
+      const workbook=XLSX.read(Uint8Array.from(bytes),{type:'array'});
       const exported=XLSX.utils.sheet_to_json(workbook.Sheets['本季度对账明细'],{header:1});
       assert.equal(exported[0].includes('解决方案'),isAdmin);assert.equal(exported[0].includes('解决时间'),isAdmin);
       assert.ok(!exported[0].includes('manualResolutionStatus'));
