@@ -23,10 +23,10 @@ export async function GET(request: Request, context: Context) {
   const { code } = await context.params;
   if (!isValidQuarterCode(code)) return Response.json({ code: "INVALID_INPUT" }, { status: 400, headers });
   try {
-    await requireModuleRead(request, "global_reconciliation_dashboard");
+    const auth = await requireModuleRead(request, "global_reconciliation_dashboard");
     if (!await getQuarter(code)) return Response.json({ code: "NOT_FOUND" }, { status: 404, headers });
     const { reconciliations, differences, materials, followups, spdSummary: globalSpd } = await readCockpitSnapshot(withPostgresClient, {
-      reconciliations: (client: PostgresClient) => getReconciliations(code, all, client),
+      reconciliations: (client: PostgresClient) => getReconciliations(code, all, auth, client),
       differences: (client: PostgresClient) => getDifferenceItemsByQuarter(code, all, client),
       followups: (client: PostgresClient) => getFollowupsByQuarter(code, all, client),
       materials: (client: PostgresClient) => getMaterialStatusByQuarter(code, all, client),

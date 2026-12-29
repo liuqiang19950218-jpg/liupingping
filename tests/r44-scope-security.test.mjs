@@ -235,15 +235,16 @@ const { buildDashboardCustomerLists, canDrillCustomerList } = await import("../l
 const { buildActionItems } = await import("../lib/dashboard-display.ts");
 const { pgSheet, specialData } = await import("../lib/dashboard-special-data.ts");
 
-test("R4.4.1 lists: 14 region sessions and ADMIN receive identical all-region rows and exact list counts, ignoring forged filters", async () => {
-  let expected;
+test("R4.4.1 lists: regional solution text is redacted while all-region counts and order remain stable", async () => {
+  let expectedAdmin, expectedRegion;
   for (const auth of accounts) {
     fixture.auth = auth;
     const response = await call(customerLists, "region=南京&scope=SELECTED&customerId=foreign&accountType=ADMIN_ACCOUNT&export=csv");
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
-    const data = await response.json(); expected ??= data;
-    assert.deepEqual(data, expected, auth.accountId);
+    const data = await response.json();
+    if (auth.accountType === "ADMIN_ACCOUNT") { expectedAdmin ??= data; assert.deepEqual(data, expectedAdmin, auth.accountId); }
+    else { expectedRegion ??= data; assert.deepEqual(data, expectedRegion, auth.accountId); assert.ok(!JSON.stringify(data).includes("秘密原因")); }
     assert.equal(data.actions.length, categories.length);
     assert.equal(data.unaccounted.length, categories.length);
     assert.equal(data.counts.actions, data.actions.length);

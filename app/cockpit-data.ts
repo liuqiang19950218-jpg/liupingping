@@ -32,6 +32,9 @@ export type CockpitRow = {
   /** Raw reconciliation fields used by the shared pending-follow-up rule. */
   solutionDate?: string | null;
   manualResolutionStatus?: "resolved" | "reopened" | null;
+  archiveResolved?: boolean;
+  hasSolutionDate?: boolean;
+  openProblem?: boolean;
   expectedDate: string;
   actualDate?: string;
   updatedAt: string;

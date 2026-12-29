@@ -4,7 +4,10 @@ import { settlementStatusSql } from "./settlement-status-sql";
 // Amounts are returned as strings (numeric::text) so JS numbers never corrupt precision.
 import { withPostgresClient } from "../../../db/postgres";
 import { ApiError } from "./errors";
-import { regionFilter, type RegionScope } from "../auth/context";
+import { regionFilter, type AuthContext, type RegionScope } from "../auth/context";
+import { isCurrentOpenProblem } from "../../current-open-problems.mjs";
+import { isResolvedArchiveReconciliation } from "../../closed-reconciliation-qualification.mjs";
+import { businessDayDistance } from "../../date-only.mjs";
 
 type PostgresClient = Parameters<Parameters<typeof withPostgresClient>[0]>[0];
 
@@ -38,15 +41,19 @@ export type ReconciliationRead = {
   badDebtReason: string | null;
   adjustmentAmount: string | null;
   adjustmentReason: string | null;
-  solution: string | null;
-  solutionDate: string | null;
+  solution?: string | null;
+  solutionDate?: string | null;
   ownerId: string | null;
   ownerName: string | null;
   // Phase 2K.9B-1: independent manual resolution + finance attention state.
   // manualResolutionStatus: 'resolved' | 'reopened' | null (never derived from
   // solution/solutionDate/follow_status). financeAttention: 'none' | 无需关注 |
   // 一般关注 | 需财务复核 (raw stored value, 'none' is distinct from 无需关注).
-  manualResolutionStatus: string | null;
+  manualResolutionStatus?: string | null;
+  archiveResolved: boolean;
+  hasSolutionDate: boolean;
+  openProblem: boolean;
+  followupOverdue: boolean;
   financeAttention: string | null;
 };
 
@@ -194,7 +201,7 @@ export async function getQuarter(code: string, scope: RegionScope = { kind: "ALL
   return quarters.find((q) => q.code === code) ?? null;
 }
 
-export async function getReconciliations(code: string, scope: RegionScope = { kind: "ALL" }, snapshotClient?: PostgresClient): Promise<ReconciliationRead[]> {
+export async function getReconciliations(code: string, scope: RegionScope, auth: AuthContext, snapshotClient?: PostgresClient): Promise<ReconciliationRead[]> {
   return withReadClient(snapshotClient, async (client) => {
     await assertOwnerNameColumn(client);
     await assertManualResolutionColumn(client);
@@ -267,7 +274,13 @@ export async function getReconciliations(code: string, scope: RegionScope = { ki
                 r.created_at ASC, r.id ASC`,
       [code, ...filter.params],
     );
-    return result.rows.map((row) => ({
+    return result.rows.map((row) => {
+      const sensitive = {
+        solution: row.solution ?? null,
+        solutionDate: row.solution_date ?? null,
+        manualResolutionStatus: row.manual_resolution_status ?? null,
+      };
+      return {
       id: row.id,
       sourceRowKey: row.source_row_key ?? null,
       sourceSequence: row.source_sequence ?? null,
@@ -284,13 +297,16 @@ export async function getReconciliations(code: string, scope: RegionScope = { ki
       badDebtReason: row.bad_debt_reason ?? null,
       adjustmentAmount: row.adjustment_amount ?? null,
       adjustmentReason: row.adjustment_reason ?? null,
-      solution: row.solution ?? null,
-      solutionDate: row.solution_date ?? null,
       ownerId: row.owner_id ?? null,
       ownerName: resolveOwnerName(row.owner_name, row.owner_raw_name),
-      manualResolutionStatus: row.manual_resolution_status ?? null,
+      archiveResolved: isResolvedArchiveReconciliation(sensitive),
+      hasSolutionDate: Boolean(sensitive.solutionDate),
+      openProblem: isCurrentOpenProblem({ ...sensitive, customer: row.customer, reconciliationDifference: row.reconciliation_difference }),
+      followupOverdue: (businessDayDistance(sensitive.solutionDate) ?? 0) > 7,
+      ...(auth.accountType === "ADMIN_ACCOUNT" ? sensitive : {}),
       financeAttention: row.financial_attention ?? null,
-    }));
+    };
+    });
   });
 }
 

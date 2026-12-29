@@ -236,8 +236,8 @@ const summaryValuesFromDifferenceItems = (items: Array<Pick<DifferenceItem, "cat
   });
   return { amounts, note: notes.join("；") };
 };
-const apiSheet = (quarter: string, reconciliations: Reconciliation[], material: MaterialStatus[] = [], differenceItems: QuarterDifferenceItem[] = []): LocalSheet => ({
-  headers: API_HEADERS,
+const apiSheet = (quarter: string, reconciliations: Reconciliation[], material: MaterialStatus[] = [], differenceItems: QuarterDifferenceItem[] = [], isAdmin = false): LocalSheet => ({
+  headers: isAdmin ? API_HEADERS : API_HEADERS.filter((header) => header !== "解决方案" && header !== "解决时间"),
   fileName: `${quarter}-PostgreSQL`,
   rows: preserveImportedOrder(reconciliations).map((row) => {
     const byType = new Map(material.filter((item) => item.reconciliationId === row.id).map((item) => [item.materialType, item.rawValue ?? (item.provided ? "已提供" : "")]));
@@ -247,7 +247,7 @@ const apiSheet = (quarter: string, reconciliations: Reconciliation[], material: 
     row.companyReceivable ?? "", row.customerBookAmount ?? "", row.reconciliationDifference ?? "",
     summary.amounts.transit || "", summary.amounts.returned || "", summary.amounts.lost || "", summary.amounts.instrument || "", summary.amounts.otherInvoice + summary.amounts.other || "", summary.note, row.badDebtAmount ?? "", row.adjustmentAmount ?? "",
     // Use the server status with the original detail-page label.
-    (row.reconciliationStatus === "已对清" ? T.clear : row.reconciliationStatus) ?? "", row.solution ?? "", row.solutionDate ?? "",
+    (row.reconciliationStatus === "已对清" ? T.clear : row.reconciliationStatus) ?? "", ...(isAdmin ? [row.solution ?? "", row.solutionDate ?? ""] : []),
     ...MATERIAL_HEADERS.map((header) => byType.get(header) ?? ""),
   ];
   }),
@@ -710,7 +710,7 @@ export function QuarterlyReconciliation({
     ]);
     // Import-mode changes refresh PostgreSQL-backed state; browser business
     // snapshots never seed or replace the displayed data.
-    setSheet(apiSheet(quarter, reconciliationResult.reconciliations, materialResult?.material ?? [], differenceResult.items));
+    setSheet(apiSheet(quarter, reconciliationResult.reconciliations, materialResult?.material ?? [], differenceResult.items, isAdmin));
     setApiIds(preserveImportedOrder(reconciliationResult.reconciliations).map((item) => item.id));
     setApiDifferenceItems({});
     setRefreshNonce((current) => current + 1);
@@ -803,7 +803,7 @@ export function QuarterlyReconciliation({
         setActiveQuarter(quarter);
         setApiIds(preserveImportedOrder(reconciliations).map((item) => item.id));
         setApiDifferenceItems({});
-        setSheet(apiSheet(quarter, reconciliations, material, differenceItems));
+        setSheet(apiSheet(quarter, reconciliations, material, differenceItems, isAdmin));
         setMessage("");
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -1598,7 +1598,7 @@ export function QuarterlyReconciliation({
           reconciliationApi.list(activeQuarter, undefined, "operational"), reconciliationApi.listDifferenceItems(activeQuarter, reconciliationId), reconciliationApi.getMaterialStatus(activeQuarter, undefined, undefined, "operational"), reconciliationApi.listQuarterDifferenceItems(activeQuarter, undefined, "operational"),
         ]);
         if (mutationSequence.current.get(mutationKey) === sequence) {
-          setSheet(apiSheet(activeQuarter, reconciliations, material, differenceItems));
+          setSheet(apiSheet(activeQuarter, reconciliations, material, differenceItems, isAdmin));
           setApiIds(preserveImportedOrder(reconciliations).map((item) => item.id));
           setApiDifferenceItems((currentItems) => ({ ...currentItems, [reconciliationId]: items }));
           setMessage("已保存到 PostgreSQL。显示内容已按服务端确认结果刷新。");
@@ -1631,7 +1631,7 @@ export function QuarterlyReconciliation({
       reconciliationApi.listQuarterDifferenceItems(activeQuarter, undefined, "operational"),
     ]);
     setApiDifferenceItems((current) => ({ ...current, [reconciliationId]: items }));
-    setSheet(apiSheet(activeQuarter, reconciliations, material, quarterItems));
+    setSheet(apiSheet(activeQuarter, reconciliations, material, quarterItems, isAdmin));
     setForm((current) => formFromDifferenceItems(current, items));
     setMessage("已按服务端确认结果刷新差额明细。");
     window.dispatchEvent(new Event("reconciliation-dashboard-updated"));

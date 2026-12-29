@@ -48,7 +48,7 @@ export async function GET(request: Request, context: Context) {
     const customerScope = auth.accountType === "ADMIN_ACCOUNT" ? null :
       auth.regionScope.kind === "SELECTED" ? [...auth.regionScope.regions] : [];
     const { reconciliations, differences, followups, materials, regionNames } = await readCockpitSnapshot(withPostgresClient, {
-      reconciliations: (client: PostgresClient) => getReconciliations(code, scope, client),
+      reconciliations: (client: PostgresClient) => getReconciliations(code, scope, auth, client),
       differences: (client: PostgresClient) => getDifferenceItemsByQuarter(code, scope, client),
       followups: (client: PostgresClient) => getFollowupsByQuarter(code, scope, client),
       materials: (client: PostgresClient) => getMaterialStatusByQuarter(code, scope, client),

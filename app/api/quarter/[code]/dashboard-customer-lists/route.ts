@@ -13,11 +13,11 @@ type Client = Parameters<Parameters<typeof withPostgresClient>[0]>[0];
 export async function GET(request: Request, context: { params: Promise<{ code: string }> }) {
   const { code } = await context.params;
   try {
-    await requireModuleRead(request, "global_reconciliation_dashboard");
+    const auth = await requireModuleRead(request, "global_reconciliation_dashboard");
     if (!isValidQuarterCode(code)) return Response.json({ code: "INVALID_INPUT" }, { status: 400, headers });
     if (!await getQuarter(code)) return Response.json({ code: "NOT_FOUND" }, { status: 404, headers });
     const { reconciliations, materials, differences } = await readCockpitSnapshot(withPostgresClient, {
-      reconciliations: (client: Client) => getReconciliations(code, all, client),
+      reconciliations: (client: Client) => getReconciliations(code, all, auth, client),
       materials: (client: Client) => getMaterialStatusByQuarter(code, all, client),
       differences: (client: Client) => getDifferenceItemsByQuarter(code, all, client),
       followups: async () => [],
