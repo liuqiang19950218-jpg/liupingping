@@ -990,7 +990,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
                         </select>
                       </td>
                       <td className="uf-actions">
-                        <button
+                        {(isAdmin || !item.resolved) && (<button
                           type="button"
                           className="uf-primary"
                           onClick={() => {
@@ -1000,7 +1000,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
                           }}
                         >
                           跟进填写
-                        </button>
+                        </button>)}
                         <button
                           type="button"
                           className="uf-secondary"
@@ -1008,7 +1008,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
                         >
                           查看详情
                         </button>
-                        {tab === "pending" ? (
+                        {isAdmin && (tab === "pending" ? (
                           <button
                             type="button"
                             className="uf-resolve"
@@ -1026,7 +1026,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
                           >
                             {savingIds.has(item.reconciliationId) ? "保存中…" : "撤销"}
                           </button>
-                        )}
+                        ))}
                       </td>
                     </tr>
                   );
@@ -1063,8 +1063,8 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
                 <div className="uf-mobile-tags"><Badge type={riskOf(item)} variant="mobile-risk">{riskOf(item)}</Badge><Badge type={financeOf(item)} variant="finance">{financeLabel(financeOf(item))}</Badge><Badge type={followupStage(item)}>{followupStage(item)}</Badge></div>
                 <footer>
                   <button type="button" className="uf-secondary" onClick={() => openDetail(item)}>查看详情</button>
-                  <button type="button" className="uf-primary" onClick={() => { setEditing(item); setFollowTime(""); setFollowSolution(""); }}>跟进填写</button>
-                  {tab === "pending" ? <button type="button" className="uf-resolve" disabled={savingIds.has(item.reconciliationId)} onClick={() => resolve(item)}>{savingIds.has(item.reconciliationId) ? "保存中…" : "已解决"}</button> : <button type="button" className="uf-secondary" disabled={savingIds.has(item.reconciliationId)} onClick={() => restore(item)}>{savingIds.has(item.reconciliationId) ? "保存中…" : "撤销"}</button>}
+                  {(isAdmin || !item.resolved) && <button type="button" className="uf-primary" onClick={() => { setEditing(item); setFollowTime(""); setFollowSolution(""); }}>跟进填写</button>}
+                  {isAdmin && (tab === "pending" ? <button type="button" className="uf-resolve" disabled={savingIds.has(item.reconciliationId)} onClick={() => resolve(item)}>{savingIds.has(item.reconciliationId) ? "保存中…" : "已解决"}</button> : <button type="button" className="uf-secondary" disabled={savingIds.has(item.reconciliationId)} onClick={() => restore(item)}>{savingIds.has(item.reconciliationId) ? "保存中…" : "撤销"}</button>)}
                 </footer>
               </article>
             );
@@ -1392,7 +1392,7 @@ export function UnresolvedFollowupDashboard({ isAdmin }: { isAdmin: boolean }) {
             )}
             <footer className="uf-detail-actions">
               <button type="button" className="uf-secondary" onClick={() => setDetailReconciliationId(null)}>关闭</button>
-              <button type="button" className="uf-primary" onClick={() => { setEditing(detail); setFollowTime(""); setFollowSolution(""); setDetailReconciliationId(null); }}>跟进填写</button>
+              {(isAdmin || !detail.resolved) && <button type="button" className="uf-primary" onClick={() => { setEditing(detail); setFollowTime(""); setFollowSolution(""); setDetailReconciliationId(null); }}>跟进填写</button>}
             </footer>
           </section>
         </div>

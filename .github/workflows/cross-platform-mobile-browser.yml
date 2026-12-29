@@ -52,11 +52,18 @@ jobs:
           V3_INVOICE_IDENTITY_DATABASE_URL: postgresql://postgres:test-only-password@127.0.0.1:5432/v3_account_init_ci_test
           V3_INVOICE_EVIDENCE_DIR: invoice-identity-evidence
         run: node --test tests/ledger-identity-pg16-browser.test.mjs
+      - name: PG16 administrator operation permissions PC/mobile
+        env:
+          V3_INVOICE_IDENTITY_DATABASE_URL: postgresql://postgres:test-only-password@127.0.0.1:5432/v3_account_init_ci_test
+          V3_INVOICE_EVIDENCE_DIR: admin-permissions-evidence
+        run: node --test tests/admin-operation-permissions-pg16-browser.test.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: pg16-invoice-identity-evidence
-          path: invoice-identity-evidence
+          path: |
+            invoice-identity-evidence
+            admin-permissions-evidence
   regression:
     name: ${{ matrix.platform }}
     strategy:

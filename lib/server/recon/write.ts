@@ -1,3 +1,4 @@
+import { isResolvedArchiveReconciliation } from "../../closed-reconciliation-qualification.mjs";
 import { preserveMatchedInvoice } from "../../preserve-matched-invoice";
 // PostgreSQL runtime WRITE data layer (recon schema).
 // Phase 2B: business write APIs. Every write is quarter-scoped AND
@@ -275,6 +276,7 @@ export async function patchReconciliation(
     await lockWriteSession(client, auth);
     await authorizeReconciliation(client, auth, reconciliationId);
     const ref = await resolveReconciliationInQuarter(client, quarterCode, reconciliationId);
+    if (["solution", "solutionDate", "manualResolutionStatus"].some(field => Object.prototype.hasOwnProperty.call(patch, field))) requireAdminContext(auth);
 
     const sets: string[] = [];
     const params: unknown[] = [];
@@ -736,6 +738,13 @@ function normalizeFollowupScalars(input: Record<string, unknown>) {
   };
 }
 
+// Parent is already locked by authorizeReconciliation, preventing archive/write races.
+async function authorizeArchiveFollowup(client: Parameters<typeof authorizeReconciliation>[0], auth: AuthContext, id: string) {
+  if (auth.accountType === "ADMIN_ACCOUNT") return;
+  const result = await client.query(`SELECT solution, solution_date::text AS "solutionDate", manual_resolution_status AS "manualResolutionStatus" FROM recon.reconciliations WHERE id=$1`, [id]);
+  if (result.rows[0] && isResolvedArchiveReconciliation(result.rows[0])) requireAdminContext(auth);
+}
+
 export async function createFollowup(
   auth: AuthContext,
   quarterCode: string,
@@ -746,6 +755,7 @@ export async function createFollowup(
     await lockWriteSession(client, auth);
     await authorizeReconciliation(client, auth, reconciliationId);
     const ref = await resolveReconciliationInQuarter(client, quarterCode, reconciliationId);
+    await authorizeArchiveFollowup(client, auth, ref.id);
     const existing = await findFollowupItem(client, ref.id);
     if (existing) throw conflict("该对账记录已存在跟进记录");
 
@@ -792,6 +802,7 @@ export async function updateFollowup(
     await lockWriteSession(client, auth);
     await authorizeReconciliation(client, auth, reconciliationId);
     const ref = await resolveReconciliationInQuarter(client, quarterCode, reconciliationId);
+    if (input.event !== undefined && input.event !== null) await authorizeArchiveFollowup(client, auth, ref.id);
     const item = await findFollowupItem(client, ref.id);
     if (!item) throw notFound("该对账记录没有跟进记录，请先创建");
 
@@ -853,6 +864,7 @@ export async function addFollowupEvent(
     await lockWriteSession(client, auth);
     await authorizeReconciliation(client, auth, reconciliationId);
     const ref = await resolveReconciliationInQuarter(client, quarterCode, reconciliationId);
+    await authorizeArchiveFollowup(client, auth, ref.id);
     const item = await findFollowupItem(client, ref.id);
     if (!item) throw notFound("该对账记录没有跟进记录，请先创建");
     const event = normalizeEvent(input);

@@ -239,3 +239,15 @@ test("matched status supplied by the client cannot upgrade pending or mismatched
     }),{status:409});
   }
 });
+
+
+test("region reconciliation writes reject administrator-only fields atomically", async()=>{
+ for(const patch of [{solution:'forged'},{solutionDate:'2027-01-01'},{manualResolutionStatus:'resolved'},{manualResolutionStatus:'reopened'},{manualResolutionStatus:null},{badDebtReason:'ordinary',solution:null}]){
+  const fixture=differenceFixture();
+  await assert.rejects(fixture.service.patchReconciliation(auth,'2026-Q1',reconciliationId,patch),{status:403});
+  assert.equal(fixture.calls.some(call=>call.sql.startsWith('UPDATE recon.reconciliations')),false);
+ }
+ const {requireAdminContext}=loadProduction('lib/server/auth/write-policy.ts');
+ for(const accountType of ['REGION_ACCOUNT','OTHER_REGION_ROLE'])assert.throws(()=>requireAdminContext({...auth,accountType}),{status:403});
+ assert.doesNotThrow(()=>requireAdminContext({...auth,accountType:'ADMIN_ACCOUNT'}));
+});

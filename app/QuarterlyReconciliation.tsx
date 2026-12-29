@@ -649,8 +649,10 @@ async function readLedgerSourceFiles(files: File[]) {
 
 export function QuarterlyReconciliation({
   mode = "table",
+  isAdmin = false,
 }: {
   mode?: "table" | "import";
+  isAdmin?: boolean;
 }) {
   const desktopTableRef = useDesktopStickyTable();
   const [sheet, setSheet] = useState<LocalSheet | null>(null);
@@ -1566,8 +1568,8 @@ export function QuarterlyReconciliation({
           ...(nullableText(form.badDebtReason) !== nullableText(original?.badDebtReason ?? "") ? { badDebtReason: nullableText(form.badDebtReason) } : {}),
           ...(nullableText(form.adjustment) !== nullableText(original?.adjustment ?? "") ? { adjustmentAmount: nullableText(form.adjustment) } : {}),
           ...(nullableText(form.adjustmentReason) !== nullableText(original?.adjustmentReason ?? "") ? { adjustmentReason: nullableText(form.adjustmentReason) } : {}),
-          ...(nullableText(form.resolutionSolution) !== nullableText(original?.resolutionSolution ?? "") ? { solution: nullableText(form.resolutionSolution) } : {}),
-          ...(nullableText(form.resolutionTime) !== nullableText(original?.resolutionTime ?? "") ? { solutionDate: nullableText(form.resolutionTime) } : {}),
+          ...(isAdmin && nullableText(form.resolutionSolution) !== nullableText(original?.resolutionSolution ?? "") ? { solution: nullableText(form.resolutionSolution) } : {}),
+          ...(isAdmin && nullableText(form.resolutionTime) !== nullableText(original?.resolutionTime ?? "") ? { solutionDate: nullableText(form.resolutionTime) } : {}),
         };
         if (!categoryToSave && Object.keys(reconciliationPatch).length) await reconciliationApi.patch(activeQuarter, reconciliationId, reconciliationPatch);
         // Scope both sides of the existing mutation planner so saving one type
@@ -2319,6 +2321,7 @@ export function QuarterlyReconciliation({
                   value={form.adjustmentReason}
                   onChange={(value) => setForm({ ...form, adjustmentReason: value })}
                 />
+                {isAdmin && <>
                 <TextField
                   label={"\u89e3\u51b3\u65f6\u95f4"}
                   value={form.resolutionTime}
@@ -2334,6 +2337,7 @@ export function QuarterlyReconciliation({
                       setForm({ ...form, resolutionSolution: value })
                     }
                 />
+                </>}
               </section>
             </div>
           </section>
