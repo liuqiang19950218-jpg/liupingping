@@ -171,13 +171,13 @@ test("PG16 missing status uses original balance rule, keeps Q1, isolates regions
     await client.query("DELETE FROM recon.difference_items WHERE id LIKE 'legacy-%' OR id='pending' OR difference_amount=250");
 
     const { getReconciliations } = await import("../lib/server/recon/recon.ts");
-    const q1 = await getReconciliations("2026-Q1", { kind: "ALL" }, client);
+    const q1 = await getReconciliations("2026-Q1", { kind: "ALL" }, auth, client);
     assert.equal(q1[0].reconciliationStatus, "已对清");
-    const q2 = await getReconciliations("2026-Q2", { kind: "ALL" }, client);
+    const q2 = await getReconciliations("2026-Q2", { kind: "ALL" }, auth, client);
     assert.deepEqual(Object.fromEntries(q2.map(r => [r.id,r.reconciliationStatus])), {
       blank:"未对账",zero:"已对清",partial:"未对清",explained:"已对清","other-region":"已对清",
     });
-    const own = await getReconciliations("2026-Q2", { kind:"SELECTED", regions:["苏州"] }, client);
+    const own = await getReconciliations("2026-Q2", { kind:"SELECTED", regions:["苏州"] }, auth, client);
     assert.equal(own.length,4);
     assert.ok(own.every(row => row.region === "苏州"));
     const { aggregateCockpit } = await import("../lib/cockpit-global-aggregate.mjs");

@@ -395,11 +395,9 @@ export async function patchReconciliation(
       badDebtReason: row.bad_debt_reason ?? null,
       adjustmentAmount: row.adjustment_amount ?? null,
       adjustmentReason: row.adjustment_reason ?? null,
-      solution: row.solution ?? null,
-      solutionDate: row.solution_date ?? null,
+      ...(auth.accountType === "ADMIN_ACCOUNT" ? { solution: row.solution ?? null, solutionDate: row.solution_date ?? null, manualResolutionStatus: row.manual_resolution_status ?? null } : {}),
       ownerId: row.owner_id ?? null,
       ownerName: row.owner_name ?? null,
-      manualResolutionStatus: row.manual_resolution_status ?? null,
       financeAttention: row.financial_attention ?? null,
     };
   });
@@ -802,7 +800,7 @@ export async function updateFollowup(
     await lockWriteSession(client, auth);
     await authorizeReconciliation(client, auth, reconciliationId);
     const ref = await resolveReconciliationInQuarter(client, quarterCode, reconciliationId);
-    if (input.event !== undefined && input.event !== null) await authorizeArchiveFollowup(client, auth, ref.id);
+    await authorizeArchiveFollowup(client, auth, ref.id);
     const item = await findFollowupItem(client, ref.id);
     if (!item) throw notFound("该对账记录没有跟进记录，请先创建");
 
@@ -883,6 +881,7 @@ export async function deleteFollowup(
     await lockWriteSession(client, auth);
     const authorizedRegion = await authorizeReconciliation(client, auth, reconciliationId);
     const ref = await resolveReconciliationInQuarter(client, quarterCode, reconciliationId);
+    await authorizeArchiveFollowup(client, auth, ref.id);
     const item = await findFollowupItem(client, ref.id);
     if (!item) throw notFound("该对账记录没有跟进记录");
     await softDelete(client, auth, "followup_items", item.id, authorizedRegion);

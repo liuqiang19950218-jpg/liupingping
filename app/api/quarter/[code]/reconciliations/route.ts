@@ -24,7 +24,7 @@ export async function GET(request: Request, context: RouteContext) {
     if (!quarter) {
       return Response.json({ error: "季度不存在" }, { status: 404, headers: corsHeaders });
     }
-    const reconciliations = await getReconciliations(code,readScope(auth,"quarterly_detail"));
+    const reconciliations = await getReconciliations(code,readScope(auth,"quarterly_detail"),auth);
     return Response.json({ quarter, reconciliations }, { headers: corsHeaders });
   } catch (error) {
     // handleRouteError surfaces typed ApiErrors (e.g. SCHEMA_004_REQUIRED) with

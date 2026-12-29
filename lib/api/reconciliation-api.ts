@@ -11,8 +11,9 @@ export type Reconciliation = {
   reconciliationDifference: string | null; reconciliationStatus: string | null;
   badDebtAmount: string | null; badDebtReason: string | null;
   adjustmentAmount: string | null; adjustmentReason: string | null;
-  solution: string | null; solutionDate: string | null;
-  manualResolutionStatus: "resolved" | "reopened" | null;
+  solution?: string | null; solutionDate?: string | null;
+  manualResolutionStatus?: "resolved" | "reopened" | null;
+  archiveResolved?: boolean; hasSolutionDate?: boolean; openProblem?: boolean; followupOverdue?: boolean;
   financeAttention: "none" | "无需关注" | "一般关注" | "需财务复核" | null;
   ownerId: string | null; ownerName: string | null;
 };
